@@ -1,3 +1,4 @@
+using ClosedXML.Excel;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Threading.Tasks;
@@ -239,12 +240,91 @@ namespace TelePsy.API.Controllers
         }
 
         [HttpGet("payments")]
-        public async Task<IActionResult> GetPaymentManagement([FromQuery] int? psychologistId = null, [FromQuery] int? patientId = null, [FromQuery] DateTime? startDate = null, [FromQuery] DateTime? endDate = null)
+        public async Task<IActionResult> GetPaymentManagement([FromQuery] int? psychologistId = null, [FromQuery] int? patientId = null, [FromQuery] string? search = null, [FromQuery] string? status = null, [FromQuery] DateTime? startDate = null, [FromQuery] DateTime? endDate = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 10)
         {
             try
             {
-                var payments = await _adminService.GetPaymentManagementAsync(psychologistId, patientId, startDate, endDate);
-                return Ok(payments);
+                var (payments, totalCount) = await _adminService.GetPaymentManagementAsync(psychologistId, patientId, search, status, startDate, endDate, page, pageSize);
+                return Ok(new
+                {
+                    Data = payments,
+                    TotalCount = totalCount,
+                    Page = page,
+                    PageSize = pageSize
+                });
+            }
+            catch (System.Exception ex)
+            {
+                return BadRequest(ex.Message);
+            }
+        }
+
+        [HttpGet("payments/export")]
+        public async Task<IActionResult> ExportPaymentReport([FromQuery] int? psychologistId = null, [FromQuery] int? patientId = null, [FromQuery] string? search = null, [FromQuery] string? status = null, [FromQuery] DateTime? startDate = null, [FromQuery] DateTime? endDate = null)
+        {
+            try
+            {
+                var (payments, _) = await _adminService.GetPaymentManagementAsync(psychologistId, patientId, search, status, startDate, endDate, 1, int.MaxValue);
+                var orderedPayments = payments
+                    .OrderByDescending(p => p.Date)
+                    .ToList();
+
+                using var workbook = new XLWorkbook();
+                var worksheet = workbook.Worksheets.Add("Reporte de pagos");
+
+                var headers = new[]
+                {
+                    "Fecha",
+                    "Factura",
+                    "Paciente",
+                    "Psicólogo",
+                    "Servicio",
+                    "Total",
+                    "Comisión",
+                    "A pagar",
+                    "Paciente asistió",
+                    "Psicólogo asistió",
+                    "Estado",
+                    "Cuenta de pago"
+                };
+
+                for (var i = 0; i < headers.Length; i++)
+                {
+                    worksheet.Cell(1, i + 1).Value = headers[i];
+                    worksheet.Cell(1, i + 1).Style.Font.Bold = true;
+                    worksheet.Cell(1, i + 1).Style.Fill.BackgroundColor = XLColor.FromHtml("#E7ECFF");
+                }
+
+                for (var rowIndex = 0; rowIndex < orderedPayments.Count; rowIndex++)
+                {
+                    var payment = orderedPayments[rowIndex];
+                    var rowNumber = rowIndex + 2;
+
+                    worksheet.Cell(rowNumber, 1).Value = payment.Date.ToString("yyyy-MM-dd");
+                    worksheet.Cell(rowNumber, 2).Value = payment.InvoiceNumber ?? string.Empty;
+                    worksheet.Cell(rowNumber, 3).Value = payment.PatientName ?? string.Empty;
+                    worksheet.Cell(rowNumber, 4).Value = payment.PsychologistName ?? string.Empty;
+                    worksheet.Cell(rowNumber, 5).Value = payment.ServiceName ?? string.Empty;
+                    worksheet.Cell(rowNumber, 6).Value = (double)payment.TotalAmount;
+                    worksheet.Cell(rowNumber, 7).Value = (double)payment.PlatformCommission;
+                    worksheet.Cell(rowNumber, 8).Value = (double)payment.PsychologistShare;
+                    worksheet.Cell(rowNumber, 9).Value = payment.PatientAttended ? "Sí" : "No";
+                    worksheet.Cell(rowNumber, 10).Value = payment.PsychologistAttended ? "Sí" : "No";
+                    worksheet.Cell(rowNumber, 11).Value = payment.IsPaidToPsychologist ? "Pagado" : "Pendiente";
+                    worksheet.Cell(rowNumber, 12).Value = payment.PsychologistPaymentAccount ?? string.Empty;
+                }
+
+                worksheet.Columns(1, 12).AdjustToContents();
+                worksheet.Range(1, 1, 1, 12).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+                worksheet.Range(1, 1, orderedPayments.Count + 1, 12).Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+                worksheet.Range(1, 1, orderedPayments.Count + 1, 12).Style.Border.InsideBorder = XLBorderStyleValues.Thin;
+
+                using var stream = new MemoryStream();
+                workbook.SaveAs(stream);
+                stream.Position = 0;
+
+                var fileName = $"reporte-pagos-{DateTime.UtcNow:yyyyMMdd-HHmmss}.xlsx";
+                return File(stream.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
             }
             catch (System.Exception ex)
             {

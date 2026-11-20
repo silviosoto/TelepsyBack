@@ -341,7 +341,8 @@ namespace TelePsy.BLL.Services
                     NetAmount = net,
                     Status = a.Status.ToString(),
                     PatientAttended = a.PatientJoinedAt.HasValue,
-                    PsychologistAttended = a.PsychologistJoinedAt.HasValue
+                    PsychologistAttended = a.PsychologistJoinedAt.HasValue,
+                    IsPaidToPsychologist = a.PsychologistInvoiceId.HasValue
                 };
             }).OrderByDescending(i => i.Date).ToList();
 

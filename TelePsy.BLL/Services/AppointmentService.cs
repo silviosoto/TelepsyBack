@@ -93,9 +93,11 @@ namespace TelePsy.BLL.Services
         {
             try
             {
+                var commissionRate = await GetGlobalCommissionAsync();
+
                 var appointments = await _unitOfWork.Repository<Appointment>().GetAsync(
                     a => a.PsychologistId == psychologistId,
-                    includeProperties: "Patient.Person,Therapy,SessionPackage"
+                    includeProperties: "Patient.Person,Therapy,SessionPackage,Payment"
                 );
 
                 var patientIds = appointments.Select(a => a.PatientId).Distinct().ToList();
@@ -120,6 +122,8 @@ namespace TelePsy.BLL.Services
                         .FirstOrDefault(r => r.PatientId == a.PatientId && r.TherapyId == a.TherapyId);
 
                     var hasNote = evolutionNotes.TryGetValue(a.Id, out var noteId);
+
+                    var payoutAmount = a.Payment != null ? a.Payment.Amount * (1m - commissionRate) : 0m;
 
                     return new PsychologistAppointmentDto
                     {
@@ -147,7 +151,10 @@ namespace TelePsy.BLL.Services
                         HasServiceAttentionRecord = activeServiceRecord != null,
                         ServiceAttentionRecordId = activeServiceRecord?.Id,
                         HasEvolutionNote = hasNote,
-                        EvolutionNoteId = hasNote ? noteId : null
+                        EvolutionNoteId = hasNote ? noteId : null,
+                        PsychologistInvoiceId = a.PsychologistInvoiceId,
+                        IsPaidToPsychologist = a.PsychologistInvoiceId.HasValue,
+                        PsychologistPayoutAmount = payoutAmount
                     };
                 }).ToList();
 
@@ -168,6 +175,17 @@ namespace TelePsy.BLL.Services
 
                 throw new Exception($"Error retrieving appointments for psychologist {psychologistId}: {ex.Message}", ex);
             }
+        }
+
+        private async Task<decimal> GetGlobalCommissionAsync()
+        {
+            var config = (await _unitOfWork.Repository<GlobalConfiguration>().GetAsync(c => c.Key == "CommissionRate")).FirstOrDefault();
+            if (config != null && decimal.TryParse(config.Value, out var rate))
+            {
+                return rate;
+            }
+
+            return 0.30m;
         }
 
         public async Task CancelAppointmentAsync(int appointmentId)

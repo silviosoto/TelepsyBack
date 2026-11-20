@@ -75,5 +75,8 @@ namespace TelePsy.Domain.DTOs
         public int? ServiceAttentionRecordId { get; set; }
         public bool HasEvolutionNote { get; set; }
         public int? EvolutionNoteId { get; set; }
+        public int? PsychologistInvoiceId { get; set; }
+        public bool IsPaidToPsychologist { get; set; }
+        public decimal PsychologistPayoutAmount { get; set; }
     }
 }

@@ -65,14 +65,31 @@ namespace TelePsy.BLL.Services
 
         public async Task<Invoice> GeneratePsychologistPayoutAsync(int psychologistId, List<int> appointmentIds)
         {
+            if (appointmentIds == null || !appointmentIds.Any())
+                throw new Exception("Debe seleccionar al menos una sesión para liquidar.");
+
+            var distinctAppointmentIds = appointmentIds.Distinct().ToList();
+            if (distinctAppointmentIds.Count != appointmentIds.Count)
+                throw new Exception("Hay sesiones duplicadas en la liquidación.");
+
             var commissionRate = await GetGlobalCommissionAsync();
 
             var appointments = await _unitOfWork.Repository<Appointment>().GetAsync(a =>
-                appointmentIds.Contains(a.Id) && a.PsychologistId == psychologistId
+                distinctAppointmentIds.Contains(a.Id),
+                includeProperties: "Payment"
             );
 
-            if (appointments.Count() != appointmentIds.Count)
-                throw new Exception("One or more appointments not found or do not belong to psychologist");
+            if (appointments.Count() != distinctAppointmentIds.Count)
+                throw new Exception("Una o más sesiones no existen.");
+
+            if (appointments.Any(a => a.PsychologistId != psychologistId))
+                throw new Exception("Todas las sesiones seleccionadas deben pertenecer al mismo psicólogo.");
+
+            if (appointments.Any(a => a.PsychologistInvoiceId != null))
+                throw new Exception("Hay sesiones que ya fueron liquidadas previamente.");
+
+            if (appointments.Any(a => !a.PatientJoinedAt.HasValue || !a.PsychologistJoinedAt.HasValue))
+                throw new Exception("Solo se pueden liquidar sesiones con asistencia confirmada del paciente y del psicólogo.");
 
             var invoice = new Invoice
             {
@@ -133,7 +150,7 @@ namespace TelePsy.BLL.Services
                 });
 
                 totalPayout += payout;
-                appt.PsychologistInvoice = invoice; // EF Link
+                appt.PsychologistInvoice = invoice;
             }
 
             invoice.TotalAmount = totalPayout;

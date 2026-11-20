@@ -319,7 +319,7 @@ namespace TelePsy.BLL.Services
             return (pagedData, totalCount);
         }
 
-        public async Task<IEnumerable<PaymentManagementDto>> GetPaymentManagementAsync(int? psychologistId = null, int? patientId = null, DateTime? startDate = null, DateTime? endDate = null)
+        public async Task<(IEnumerable<PaymentManagementDto> Payments, int TotalCount)> GetPaymentManagementAsync(int? psychologistId = null, int? patientId = null, string? searchTerm = null, string? status = null, DateTime? startDate = null, DateTime? endDate = null, int page = 1, int pageSize = 10)
         {
             var invoices = await _unitOfWork.Repository<Invoice>().GetAsync(
                 i => i.Type == InvoiceType.ClientPurchase && i.Status == InvoiceStatus.Paid,
@@ -351,29 +351,29 @@ namespace TelePsy.BLL.Services
                     if (detail.Appointment == null) continue;
 
                     var appt = detail.Appointment;
-                    
+
                     if (psychologistId.HasValue && appt.PsychologistId != psychologistId.Value)
                     {
                         continue;
                     }
 
                     var psychologist = appt.Psychologist;
-                    var therapistName = psychologist?.Person != null 
-                        ? $"{psychologist.Person.FirstName} {psychologist.Person.LastName}" 
+                    var therapistName = psychologist?.Person != null
+                        ? $"{psychologist.Person.FirstName} {psychologist.Person.LastName}"
                         : "Unknown";
 
                     decimal unitPrice = detail.UnitPrice;
                     decimal commission = unitPrice * commissionRate;
                     decimal psychoShare = unitPrice - commission;
 
-                    result.Add(new PaymentManagementDto
+                    var paymentItem = new PaymentManagementDto
                     {
                         InvoiceId = invoice.Id,
                         InvoiceNumber = invoice.InvoiceNumber,
                         Date = invoice.IssueDate,
                         PatientId = invoice.PatientId ?? 0,
-                        PatientName = invoice.Patient?.Person != null 
-                            ? $"{invoice.Patient.Person.FirstName} {invoice.Patient.Person.LastName}" 
+                        PatientName = invoice.Patient?.Person != null
+                            ? $"{invoice.Patient.Person.FirstName} {invoice.Patient.Person.LastName}"
                             : "N/A",
                         PsychologistId = appt.PsychologistId,
                         PsychologistName = therapistName,
@@ -386,11 +386,44 @@ namespace TelePsy.BLL.Services
                         PsychologistAttended = appt.PsychologistJoinedAt.HasValue,
                         AppointmentId = appt.Id,
                         PsychologistPaymentAccount = psychologist?.PaymentAccount
-                    });
+                    };
+
+                    result.Add(paymentItem);
                 }
             }
 
-            return result.OrderByDescending(r => r.Date);
+            if (!string.IsNullOrWhiteSpace(searchTerm))
+            {
+                var lowerSearch = searchTerm.Trim();
+                result = result
+                    .Where(r =>
+                        (r.PsychologistName != null && r.PsychologistName.Contains(lowerSearch, StringComparison.OrdinalIgnoreCase)) ||
+                        (r.PatientName != null && r.PatientName.Contains(lowerSearch, StringComparison.OrdinalIgnoreCase)) ||
+                        (r.InvoiceNumber != null && r.InvoiceNumber.Contains(lowerSearch, StringComparison.OrdinalIgnoreCase)))
+                    .ToList();
+            }
+
+            if (!string.IsNullOrWhiteSpace(status) && status != "all")
+            {
+                var isPaid = status.Equals("paid", StringComparison.OrdinalIgnoreCase);
+                result = result.Where(r => r.IsPaidToPsychologist == isPaid).ToList();
+            }
+
+            var orderedResult = result
+                .OrderByDescending(r => r.Date)
+                .ThenBy(r => r.PsychologistName ?? string.Empty)
+                .ThenBy(r => r.PatientName ?? string.Empty)
+                .ToList();
+
+            var safePage = page <= 0 ? 1 : page;
+            var safePageSize = pageSize <= 0 ? 10 : pageSize;
+            var totalCount = orderedResult.Count;
+            var pagedResult = orderedResult
+                .Skip((safePage - 1) * safePageSize)
+                .Take(safePageSize)
+                .ToList();
+
+            return (pagedResult, totalCount);
         }
 
         public async Task<(IEnumerable<AdminPaymentViewDto> Payments, int TotalCount)> GetAllPaymentsAsync(int page = 1, int pageSize = 10, string? searchTerm = null, string? patientIdentification = null, string? status = null, DateTime? startDate = null, DateTime? endDate = null)

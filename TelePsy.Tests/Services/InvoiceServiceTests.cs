@@ -79,8 +79,8 @@ namespace TelePsy.Tests.Services
             
             var psychologistAppointments = new List<Appointment>
             {
-                new Appointment { Id = 1, PsychologistId = psychologistId, Payment = new Payment { Amount = 100000 } },
-                new Appointment { Id = 2, PsychologistId = psychologistId, Payment = new Payment { Amount = 200000 } }
+                new Appointment { Id = 1, PsychologistId = psychologistId, PatientJoinedAt = DateTime.UtcNow, PsychologistJoinedAt = DateTime.UtcNow, Payment = new Payment { Amount = 100000 } },
+                new Appointment { Id = 2, PsychologistId = psychologistId, PatientJoinedAt = DateTime.UtcNow, PsychologistJoinedAt = DateTime.UtcNow, Payment = new Payment { Amount = 200000 } }
             };
 
             var configData = new GlobalConfiguration { Key = "CommissionRate", Value = "0.20" };
@@ -115,6 +115,51 @@ namespace TelePsy.Tests.Services
             result.Type.Should().Be(InvoiceType.PsychologistPayout);
             
             _unitOfWorkMock.Verify(u => u.CompleteAsync(), Times.Once);
+        }
+
+        [Fact]
+        public async Task GeneratePsychologistPayoutAsync_MissingAttendance_ThrowsException()
+        {
+            // Arrange
+            var psychologistId = 1;
+            var apptIds = new List<int> { 1 };
+
+            var psychologistAppointments = new List<Appointment>
+            {
+                new Appointment
+                {
+                    Id = 1,
+                    PsychologistId = psychologistId,
+                    PatientJoinedAt = DateTime.UtcNow,
+                    PsychologistJoinedAt = null,
+                    Payment = new Payment { Amount = 100000 }
+                }
+            };
+
+            var apptRepoMock = new Mock<IGenericRepository<Appointment>>();
+            apptRepoMock.Setup(r => r.GetAsync(
+                It.IsAny<Expression<Func<Appointment, bool>>>(),
+                It.IsAny<Func<IQueryable<Appointment>, IOrderedQueryable<Appointment>>>(),
+                It.IsAny<string>()))
+                .ReturnsAsync(() => new List<Appointment>(psychologistAppointments));
+
+            var configRepoMock = new Mock<IGenericRepository<GlobalConfiguration>>();
+            configRepoMock.Setup(r => r.GetAsync(
+                It.IsAny<Expression<Func<GlobalConfiguration, bool>>>(),
+                It.IsAny<Func<IQueryable<GlobalConfiguration>, IOrderedQueryable<GlobalConfiguration>>>(),
+                It.IsAny<string>()))
+                .ReturnsAsync(new List<GlobalConfiguration> { new GlobalConfiguration { Key = "CommissionRate", Value = "0.20" } });
+
+            _unitOfWorkMock.Setup(u => u.Repository<Appointment>()).Returns(apptRepoMock.Object);
+            _unitOfWorkMock.Setup(u => u.Repository<GlobalConfiguration>()).Returns(configRepoMock.Object);
+            _unitOfWorkMock.Setup(u => u.Repository<Invoice>()).Returns(new Mock<IGenericRepository<Invoice>>().Object);
+
+            // Act
+            Func<Task> act = async () => await _service.GeneratePsychologistPayoutAsync(psychologistId, apptIds);
+
+            // Assert
+            await act.Should().ThrowAsync<Exception>()
+                .WithMessage("*asistencia confirmada del paciente y del psicólogo*");
         }
     }
 }

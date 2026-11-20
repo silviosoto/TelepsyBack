@@ -14,6 +14,7 @@ namespace TelePsy.Domain.DTOs
         public string Status { get; set; } = string.Empty;
         public bool PatientAttended { get; set; }
         public bool PsychologistAttended { get; set; }
+        public bool IsPaidToPsychologist { get; set; }
     }
 
     public class ProductivityReportResponseDto
