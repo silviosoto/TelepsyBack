@@ -654,8 +654,19 @@ namespace TelePsy.BLL.Services
 
         public async Task<string> JoinAppointmentAsync(int appointmentId, string userId, string role)
         {
-            var appointment = await _unitOfWork.Repository<Appointment>().GetByIdAsync(appointmentId);
+            var appointment = await _unitOfWork.Repository<Appointment>().GetFirstOrDefaultAsync(
+                a => a.Id == appointmentId,
+                "Patient.Person,Psychologist.Person.User");
             if (appointment == null) throw new Exception("Appointment not found");
+            if (appointment.Status != AppointmentStatus.Confirmed)
+                throw new InvalidOperationException("Solo puedes unirte a citas confirmadas.");
+
+            if (string.IsNullOrWhiteSpace(appointment.VideoLink))
+            {
+                appointment.VideoLink = await _videoService.GenerateMeetingLinkAsync(appointment);
+                if (string.IsNullOrWhiteSpace(appointment.VideoLink))
+                    throw new InvalidOperationException("No se pudo generar el enlace de la videollamada.");
+            }
 
             if (role == "Patient")
             {

@@ -4,6 +4,7 @@ using TelePsy.BLL.Configuration;
 using TelePsy.BLL.Interfaces;
 using TelePsy.Domain.Entities;
 using ZoomNet;
+using ZoomNet.Models;
 
 namespace TelePsy.BLL.Services
 {
@@ -22,6 +23,12 @@ namespace TelePsy.BLL.Services
 
         public async Task<string> GenerateMeetingLinkAsync(Appointment appointment)
         {
+            if (string.IsNullOrWhiteSpace(_zoomSettings.HostUserId))
+            {
+                throw new InvalidOperationException(
+                    "Zoom host user is not configured. Set Zoom:HostUserId to the Zoom account user ID or email.");
+            }
+
             try
             {
                 _logger.LogInformation(
@@ -42,15 +49,21 @@ namespace TelePsy.BLL.Services
                 var patientName = appointment.Patient?.Person?.FirstName ?? "Paciente";
                 var psychologistName = appointment.Psychologist?.Person?.FirstName ?? "Psicólogo";
 
-                // Create the meeting with default settings
+                var meetingSettings = new MeetingSettings
+                {
+                    JoinBeforeHost = true,
+                    JoinBeforeHostTime = JoinBeforeHostTime.Anytime,
+                    WaitingRoom = false
+                };
+
                 var meeting = await zoomClient.Meetings.CreateScheduledMeetingAsync(
-                    userId: "me", // "me" refers to the account owner
+                    userId: _zoomSettings.HostUserId,
                     topic: $"Sesión de Psicología - {patientName}",
                     agenda: $"Cita con {psychologistName}",
                     start: appointment.ScheduledTime,
                     duration: appointment.DurationMinutes,
                     timeZone: null, // Use account's default timezone
-                    settings: null, // Use default meeting settings
+                    settings: meetingSettings,
                     cancellationToken: default);
 
                 _logger.LogInformation(
