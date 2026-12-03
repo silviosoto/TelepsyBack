@@ -1,9 +1,12 @@
 using System;
 using System.Globalization;
+using System.Security.Claims;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using TelePsy.BLL.Interfaces;
+using TelePsy.Domain.DTOs;
 
 namespace TelePsy.API.Controllers
 {
@@ -12,79 +15,117 @@ namespace TelePsy.API.Controllers
     public class PaymentController : ControllerBase
     {
         private readonly IPaymentService _paymentService;
+        private readonly ILegacyPayUPaymentService _legacyPayUService;
+        private readonly ILogger<PaymentController> _logger;
 
-        public PaymentController(IPaymentService paymentService)
+        public PaymentController(
+            IPaymentService paymentService,
+            ILegacyPayUPaymentService legacyPayUService,
+            ILogger<PaymentController> logger)
         {
             _paymentService = paymentService;
+            _legacyPayUService = legacyPayUService;
+            _logger = logger;
         }
 
         [HttpGet("checkout/{invoiceId}")]
-        
+        [Authorize(Roles = "Patient")]
         public async Task<IActionResult> GetCheckoutData(int invoiceId)
         {
             try
             {
-                var jsonResult = await _paymentService.CreatePaymentRequestAsync(invoiceId);
-                return Ok(System.Text.Json.JsonSerializer.Deserialize<object>(jsonResult));
+                var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+                if (string.IsNullOrWhiteSpace(userId))
+                {
+                    return Unauthorized();
+                }
+
+                var checkoutData = await _paymentService.CreatePaymentRequestAsync(invoiceId, userId);
+                return Ok(checkoutData);
             }
-            catch (Exception ex)
+            catch (KeyNotFoundException)
             {
-                return BadRequest(new { message = ex.Message });
+                return NotFound(new { message = "Invoice not found." });
             }
+            catch (UnauthorizedAccessException)
+            {
+                return Forbid();
+            }
+            catch (InvalidOperationException exception)
+            {
+                return Conflict(new { message = exception.Message });
+            }
+        }
+
+        [HttpGet("status")]
+        [Authorize(Roles = "Patient")]
+        public async Task<IActionResult> GetPaymentStatus([FromQuery] string reference)
+        {
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrWhiteSpace(userId))
+            {
+                return Unauthorized();
+            }
+
+            var status = await _paymentService.GetPaymentStatusAsync(reference, userId);
+            return status == null ? NotFound() : Ok(status);
+        }
+
+        [HttpPost("events")]
+        [AllowAnonymous]
+        public async Task<IActionResult> WompiEvent(
+            [FromBody] WompiEventRequest request,
+            [FromHeader(Name = "X-Event-Checksum")] string? checksum)
+        {
+            var processed = await _paymentService.ProcessWompiEventAsync(request, checksum);
+            return processed
+                ? Ok()
+                : BadRequest(new { message = "Wompi event validation or processing failed." });
         }
 
         [HttpPost("confirmation")]
         [AllowAnonymous]
-        public async Task<IActionResult> Confirmation([FromForm] PayUWebhookRequest request)
+        public async Task<IActionResult> PayUConfirmation([FromForm] PayUWebhookRequest request)
         {
             try
             {
-                Console.WriteLine($"Webhook Received: State={request.state_pol}, Ref={request.reference_sale}, Value={request.value}, Sign={request.sign}");
-
-                if (string.IsNullOrEmpty(request.state_pol))
+                if (string.IsNullOrWhiteSpace(request.state_pol) ||
+                    string.IsNullOrWhiteSpace(request.reference_sale) ||
+                    string.IsNullOrWhiteSpace(request.value))
                 {
-                    Console.WriteLine("state_pol is empty.");
-                    return Ok();
+                    return BadRequest(new { message = "Required PayU confirmation fields are missing." });
                 }
 
-                int state = int.Parse(request.state_pol);
-                
-                // Allow replacing comma with dot for culture invariant parsing just in case
-                string valueStr = request.value?.Replace(',', '.') ?? "0";
-                decimal amount = decimal.Parse(valueStr, CultureInfo.InvariantCulture);
+                var state = int.Parse(request.state_pol, CultureInfo.InvariantCulture);
+                var value = request.value.Replace(',', '.');
+                var amount = decimal.Parse(value, CultureInfo.InvariantCulture);
 
                 var data = new PayUConfirmationData
                 {
-                    MerchantId = request.merchant_id,
+                    MerchantId = request.merchant_id ?? string.Empty,
                     ReferenceCode = request.reference_sale,
                     Amount = amount,
-                    Currency = request.currency,
+                    Currency = request.currency ?? string.Empty,
                     State = state,
-                    Signature = request.sign,
-                    TransactionId = request.transaction_id,
-                    ResponseMessage = request.response_message_pol
+                    Signature = request.sign ?? string.Empty,
+                    TransactionId = request.transaction_id ?? string.Empty,
+                    ResponseMessage = request.response_message_pol ?? string.Empty
                 };
 
-                bool processResult = await _paymentService.ProcessPaymentConfirmationAsync(data);
-                Console.WriteLine($"Process Result: {processResult}");
-                
-                if (!processResult)
-                {
-                    return BadRequest(new { message = "Payment confirmation failed processing (e.g. invalid signature or missing record)." });
-                }
-
-                return Ok();
+                var processed = await _legacyPayUService.ProcessPaymentConfirmationAsync(data);
+                return processed
+                    ? Ok()
+                    : BadRequest(new { message = "PayU confirmation failed signature or payment validation." });
             }
-            catch (Exception ex)
+            catch (Exception exception)
             {
-                Console.WriteLine($"Webhook processing error: {ex.Message}");
-                Console.WriteLine(ex.StackTrace);
-                return StatusCode(500); 
+                _logger.LogError(exception, "PayU confirmation processing failed.");
+                return StatusCode(500);
             }
         }
     }
 
-    public class PayUWebhookRequest
+    public sealed class PayUWebhookRequest
     {
         public string? merchant_id { get; set; }
         public string? state_pol { get; set; }

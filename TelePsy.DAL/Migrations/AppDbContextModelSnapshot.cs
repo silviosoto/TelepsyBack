@@ -575,6 +575,61 @@ namespace TelePsy.DAL.Migrations
                     b.ToTable("Payments");
                 });
 
+            modelBuilder.Entity("TelePsy.Domain.Entities.PaymentAttempt", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<string>("GatewayTransactionId")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<int>("PaymentId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("ProviderReference")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PaymentId");
+
+                    b.HasIndex("Provider", "ProviderReference")
+                        .IsUnique()
+                        .HasFilter("[Provider] = N'Wompi'");
+
+                    b.ToTable("PaymentAttempts");
+                });
+
             modelBuilder.Entity("TelePsy.Domain.Entities.Person", b =>
                 {
                     b.Property<int>("Id")
@@ -1294,6 +1349,17 @@ namespace TelePsy.DAL.Migrations
                     b.Navigation("PatientInvoice");
                 });
 
+            modelBuilder.Entity("TelePsy.Domain.Entities.PaymentAttempt", b =>
+                {
+                    b.HasOne("TelePsy.Domain.Entities.Payment", "Payment")
+                        .WithMany("Attempts")
+                        .HasForeignKey("PaymentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Payment");
+                });
+
             modelBuilder.Entity("TelePsy.Domain.Entities.Person", b =>
                 {
                     b.HasOne("TelePsy.Domain.Entities.User", "User")
@@ -1489,6 +1555,11 @@ namespace TelePsy.DAL.Migrations
                     b.Navigation("Appointments");
 
                     b.Navigation("ClinicalRecords");
+                });
+
+            modelBuilder.Entity("TelePsy.Domain.Entities.Payment", b =>
+                {
+                    b.Navigation("Attempts");
                 });
 
             modelBuilder.Entity("TelePsy.Domain.Entities.Psychologist", b =>

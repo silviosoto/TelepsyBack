@@ -16,6 +16,7 @@ namespace TelePsy.DAL.Context
         public DbSet<Admin> Admins { get; set; }
         public DbSet<Appointment> Appointments { get; set; }
         public DbSet<Payment> Payments { get; set; }
+        public DbSet<PaymentAttempt> PaymentAttempts { get; set; }
         public DbSet<SessionPackage> SessionPackages { get; set; }
         public DbSet<ClinicalRecord> ClinicalRecords { get; set; }
         public DbSet<AuditLog> AuditLogs { get; set; }
@@ -148,6 +149,24 @@ namespace TelePsy.DAL.Context
                     .WithMany() // Appointment doesn't need to know about details directly
                     .HasForeignKey(d => d.AppointmentId)
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            builder.Entity<PaymentAttempt>(entity =>
+            {
+                entity.HasOne(attempt => attempt.Payment)
+                    .WithMany(payment => payment.Attempts)
+                    .HasForeignKey(attempt => attempt.PaymentId)
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                entity.Property(attempt => attempt.Provider).IsRequired().HasMaxLength(32);
+                entity.Property(attempt => attempt.ProviderReference).IsRequired().HasMaxLength(255);
+                entity.Property(attempt => attempt.GatewayTransactionId).HasMaxLength(255);
+                entity.Property(attempt => attempt.Amount).HasColumnType("decimal(18,2)");
+                entity.Property(attempt => attempt.Currency).IsRequired().HasMaxLength(3);
+                entity.Property(attempt => attempt.Status).IsRequired().HasMaxLength(32);
+                entity.HasIndex(attempt => new { attempt.Provider, attempt.ProviderReference })
+                    .IsUnique()
+                    .HasFilter("[Provider] = N'Wompi'");
             });
 
             // SessionPackage Configuration

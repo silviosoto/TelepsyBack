@@ -9,32 +9,13 @@ using System.Globalization;
 
 namespace TelePsy.BLL.Services
 {
-    public class PayUService : IPaymentService
+    public class PayUService : ILegacyPayUPaymentService
     {
         private readonly IUnitOfWork _unitOfWork;
         private readonly IEmailService _emailService;
         private readonly IVideoService _videoService;
         private readonly string _merchantId;
         private readonly string _apiKey;
-        private readonly string _accountId;
-        private readonly string _checkoutUrl;
-        private readonly string _responseUrl;
-        private readonly string _confirmationUrl;
-        private readonly bool _testMode;
-
-        // public PayUService(IUnitOfWork unitOfWork, IConfiguration configuration, IEmailService emailService, IVideoService videoService)
-        // {
-        //     _unitOfWork = unitOfWork;
-        //     _emailService = emailService;
-        //     _videoService = videoService;
-        //     _merchantId = "1026554";
-        //     _apiKey = "cuM8hUU8eooHoNNQKbcZFajZii";
-        //     _accountId = "1035772";
-        //     _testMode = false;
-        //     _checkoutUrl = "https://checkout.payulatam.com/ppp-web-gateway-payu/";
-        //     _responseUrl = "http://localhost:3000/payment/response";
-        //     _confirmationUrl = "https://1e3d-191-95-131-132.ngrok-free.app/api/payment/confirmation";
-        // }
 
         public PayUService(IUnitOfWork unitOfWork, IConfiguration configuration, IEmailService emailService, IVideoService videoService)
         {
@@ -43,92 +24,6 @@ namespace TelePsy.BLL.Services
             _videoService = videoService;
             _merchantId = configuration["PayU:MerchantId"] ?? string.Empty;
             _apiKey = configuration["PayU:ApiKey"] ?? string.Empty;
-            _accountId = configuration["PayU:AccountId"] ?? string.Empty;
-            _testMode = configuration.GetValue("PayU:TestMode", true);
-            _checkoutUrl = configuration["PayU:CheckoutUrl"] ??
-                           (_testMode ? "https://sandbox.checkout.payulatam.com/ppp-web-gateway-payu/" : "https://checkout.payulatam.com/ppp-web-gateway-payu/");
-            _responseUrl = configuration["PayU:ResponseUrl"] ?? string.Empty;
-            _confirmationUrl = configuration["PayU:ConfirmationUrl"] ?? string.Empty;
-        }
-
-        public async Task<string> CreatePaymentRequestAsync(int invoiceId)
-        {
-            var invoice = (await _unitOfWork.Repository<Invoice>().GetAsync(
-                i => i.Id == invoiceId,
-                includeProperties: "Patient.Person.User,Details"
-            )).FirstOrDefault();
-            string  paymentMethods = "VISA,VISA_DEBIT,MASTERCARD,AMEX,PSE,NEQUI,BANCOLOMBIA_BUTTON";
-            if (invoice == null) throw new Exception("Invoice not found");
-
-            var appointmentId = invoice.Details.FirstOrDefault()?.AppointmentId ?? 0;
-            if (appointmentId == 0) throw new Exception("No appointment associated with this invoice.");
-
-            string referenceCode = $"INV-{invoice.Id}-{DateTime.UtcNow.Ticks % 1000000}"; // Shorter but unique enough
-            string currency = "COP";
-            decimal amount = invoice.TotalAmount;
-
-            string signature = GenerateRequestSignature(referenceCode, amount, currency, paymentMethods );
-
-            var requestData = new
-            {
-                merchantId = _merchantId,
-                accountId = _accountId,
-                description = $"Payment for Invoice {invoice.InvoiceNumber}",
-                referenceCode,
-                amount = FormatAmount(amount),
-                tax = 0,
-                taxReturnBase = 0,
-                signature,
-                paymentMethods,
-                test = _testMode ? 1 : 0,
-                buyerEmail = invoice.Patient.Person.User.Email ?? "buyer@test.com",
-                currency = "COP",
-                responseUrl = _responseUrl,
-                confirmationUrl = _confirmationUrl,
-                checkoutUrl = _checkoutUrl
-            };
-
-            // Check if a payment already exists for this appointment
-            var existingPayment = (await _unitOfWork.Repository<Payment>().GetAsync(p => p.AppointmentId == appointmentId)).FirstOrDefault();
-
-            Payment paymentToSave;
-            if (existingPayment != null && existingPayment.Status == "Pending")
-            {
-                // Reuse existing payment
-                existingPayment.Amount = amount;
-                existingPayment.TransactionId = referenceCode;
-                existingPayment.Date = DateTime.UtcNow;
-                existingPayment.PatientInvoiceId = invoice.Id;
-                _unitOfWork.Repository<Payment>().Update(existingPayment);
-                paymentToSave = existingPayment;
-            }
-            else
-            {
-                // Create a new pending payment record
-                paymentToSave = new Payment
-                {
-                    Amount = amount,
-                    Date = DateTime.UtcNow,
-                    Status = "Pending",
-                    TransactionId = referenceCode,
-                    AppointmentId = appointmentId,
-                    PatientInvoiceId = invoice.Id
-                };
-
-                await _unitOfWork.Repository<Payment>().AddAsync(paymentToSave);
-            }
-
-            await _unitOfWork.CompleteAsync();
-
-            // Link invoice to payment after saving the payment to ensure we have a valid ID
-            if (invoice.PaymentId != paymentToSave.Id)
-            {
-                invoice.PaymentId = paymentToSave.Id;
-                _unitOfWork.Repository<Invoice>().Update(invoice);
-                await _unitOfWork.CompleteAsync();
-            }
-
-            return System.Text.Json.JsonSerializer.Serialize(requestData);
         }
 
         public async Task<bool> ProcessPaymentConfirmationAsync(PayUConfirmationData data)
@@ -242,17 +137,6 @@ namespace TelePsy.BLL.Services
             return true;
         }
 
-        private string GenerateRequestSignature(string referenceCode, 
-            decimal amount, 
-            string currency,
-            string paymentMethods)
-        {
-            // Request Signature: ApiKey~merchantId~referenceCode~amount~currency
-            string amountStr = FormatAmount(amount);
-            string rawSignature = $"{_apiKey}~{_merchantId}~{referenceCode}~{amountStr}~{currency}~{paymentMethods}";
-            return ComputeMd5(rawSignature);
-        }
-
         private string GenerateConfirmationSignature(string referenceCode, decimal amount, string currency, int state)
         {
             // Confirmation Signature: ApiKey~merchant_id~reference_sale~value~currency~state_pol
@@ -260,14 +144,6 @@ namespace TelePsy.BLL.Services
             string amountStr = amount.ToString("F1", CultureInfo.InvariantCulture);
             string rawSignature = $"{_apiKey}~{_merchantId}~{referenceCode}~{amountStr}~{currency}~{state}";
             return ComputeMd5(rawSignature);
-        }
-
-        private string FormatAmount(decimal amount)
-        {
-            // PayU signature requires specific formatting. 
-            // For COP, it is recommended to use no decimals and the same string 
-            // must be used in the 'amount' field and in the signature.
-            return Math.Round(amount).ToString("F0", CultureInfo.InvariantCulture);
         }
 
         private string ComputeMd5(string input)
