@@ -82,9 +82,9 @@ builder.Services.AddFluentValidationAutoValidation()
     .AddFluentValidationClientsideAdapters()
     .AddValidatorsFromAssemblyContaining<TelePsy.BLL.Validators.RegisterDtoValidator>();
 
-// Zoom Configuration
-builder.Services.Configure<TelePsy.BLL.Configuration.ZoomSettings>(
-    builder.Configuration.GetSection("Zoom"));
+// Daily Configuration
+builder.Services.Configure<TelePsy.BLL.Configuration.DailySettings>(
+    builder.Configuration.GetSection("Daily"));
 
 // Authentication
 builder.Services.AddAuthentication(options =>
@@ -127,7 +127,10 @@ builder.Services.AddScoped<IServiceAttentionRecordService, ServiceAttentionRecor
 builder.Services.AddScoped<IPatientService, PatientService>();
 builder.Services.AddScoped<IInvoiceService, InvoiceService>();
 builder.Services.AddScoped<IPsychologistService, PsychologistService>();
-builder.Services.AddScoped<IVideoService, ZoomVideoService>();
+builder.Services.AddHttpClient<IVideoService, DailyVideoService>(client =>
+{
+    client.BaseAddress = new Uri("https://api.daily.co/v1/");
+});
 builder.Services.AddScoped<IAdminService, AdminService>();
 builder.Services.AddScoped<IPaymentService, WompiPaymentService>();
 builder.Services.AddScoped<ILegacyPayUPaymentService, PayUService>();

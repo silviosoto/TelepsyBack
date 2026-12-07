@@ -11,11 +11,13 @@ namespace TelePsy.BLL.Services
     {
         private readonly IResend _resend;
         private readonly string _fromEmail;
+        private readonly string _frontendUrl;
 
         public EmailService(IResend resend, IConfiguration configuration)
         {
             _resend = resend;
             _fromEmail = configuration["Resend:FromEmail"] ?? "onboarding@resend.dev";
+            _frontendUrl = configuration["FrontendUrl"] ?? "http://localhost:3000";
         }
 
         public async Task SendAppointmentNotificationAsync(Appointment appointment)
@@ -86,7 +88,7 @@ namespace TelePsy.BLL.Services
             var psychologistName = $"{appointment.Psychologist.Person.FirstName} {appointment.Psychologist.Person.LastName}";
             var appointmentDate = appointment.ScheduledTime.ToString("dd/MM/yyyy");
             var appointmentTime = appointment.ScheduledTime.ToString("HH:mm");
-            var videoLink = appointment.VideoLink;
+            var sessionLink = $"{_frontendUrl.TrimEnd('/')}/session/{appointment.Id}";
 
             var message = new EmailMessage();
             message.From = _fromEmail;
@@ -102,7 +104,7 @@ namespace TelePsy.BLL.Services
                     <p><strong>Hora:</strong> {appointmentTime}</p>
                     <div style='text-align: center; margin: 30px 0;'>
                         <p>Podrás unirte a la videollamada usando el siguiente enlace:</p>
-                        <a href='{videoLink}' style='background-color: #28a745; color: white; padding: 12px 25px; text-decoration: none; border-radius: 5px; font-weight: bold;'>Unirse a la Sesión (Zoom)</a>
+                        <a href='{sessionLink}' style='background-color: #28a745; color: white; padding: 12px 25px; text-decoration: none; border-radius: 5px; font-weight: bold;'>Unirse a la sesión en TelePsy</a>
                     </div>
                     <hr style='border: 0; border-top: 1px solid #eee; margin: 20px 0;'>
                     <p style='color: #777; font-size: 12px;'>Recuerda estar en un lugar tranquilo y con buena conexión a internet.</p>

@@ -17,6 +17,21 @@ namespace TelePsy.Domain.DTOs
         public string Message { get; set; }
     }
 
+    public class JoinAppointmentSessionDto
+    {
+        public string Link { get; set; } = string.Empty;
+        public string RoomUrl { get; set; } = string.Empty;
+        public string Token { get; set; } = string.Empty;
+        public string RoomName { get; set; } = string.Empty;
+        public bool IsOwner { get; set; }
+        public int AppointmentId { get; set; }
+        public DateTime ScheduledTime { get; set; }
+        public int DurationMinutes { get; set; }
+        public string TherapyName { get; set; } = string.Empty;
+        public string ParticipantDisplayName { get; set; } = string.Empty;
+        public string CounterpartName { get; set; } = string.Empty;
+    }
+
     public class CheckoutSummaryDto
     {
         public int AppointmentId { get; set; }

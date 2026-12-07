@@ -180,21 +180,61 @@ namespace TelePsy.BLL.Services
             WompiEventRequest request,
             string? eventChecksumHeader)
         {
-            EnsureEventConfiguration();
+            var webhookLog = CreateWebhookLog(request);
+            var webhookLogRepository = _unitOfWork.Repository<WompiWebhookLog>();
+            await webhookLogRepository.AddAsync(webhookLog);
+            await _unitOfWork.CompleteAsync();
+
+            try
+            {
+                EnsureEventConfiguration();
+            }
+            catch (InvalidOperationException)
+            {
+                await CompleteWebhookLogAsync(
+                    webhookLog,
+                    "Failed",
+                    "Wompi webhook configuration is invalid.");
+                throw;
+            }
+
+            if (!string.Equals(request.Event, "transaction.updated", StringComparison.Ordinal))
+            {
+                _logger.LogWarning("Rejected Wompi event because its type was invalid.");
+                return await RejectWebhookAsync(webhookLog, "Unsupported Wompi event type.");
+            }
+
+            if (!string.Equals(request.Environment, _environment, StringComparison.Ordinal))
+            {
+                _logger.LogWarning("Rejected Wompi event because its environment did not match.");
+                return await RejectWebhookAsync(webhookLog, "Wompi event environment does not match.");
+            }
 
             var signature = request.Signature;
-            if (!string.Equals(request.Event, "transaction.updated", StringComparison.Ordinal) ||
-                !string.Equals(request.Environment, _environment, StringComparison.Ordinal) ||
-                signature == null ||
-                !WompiSignatureVerifier.VerifyEvent(request, _eventSecret) ||
-                (!string.IsNullOrWhiteSpace(eventChecksumHeader) &&
-                 !string.Equals(eventChecksumHeader, signature.Checksum, StringComparison.OrdinalIgnoreCase)))
+            var signatureValid = signature != null &&
+                WompiSignatureVerifier.VerifyEvent(request, _eventSecret);
+            webhookLog.SignatureValid = signatureValid;
+            if (!signatureValid)
             {
-                _logger.LogWarning("Rejected Wompi event because its type, environment, or checksum was invalid.");
-                return false;
+                _logger.LogWarning("Rejected Wompi event because its signature was invalid.");
+                return await RejectWebhookAsync(webhookLog, "Wompi event signature is invalid.");
+            }
+
+            var checksumHeaderMatches = string.IsNullOrWhiteSpace(eventChecksumHeader)
+                ? (bool?)null
+                : string.Equals(
+                    eventChecksumHeader,
+                    signature!.Checksum,
+                    StringComparison.OrdinalIgnoreCase);
+            webhookLog.ChecksumHeaderMatches = checksumHeaderMatches;
+            if (checksumHeaderMatches == false)
+            {
+                _logger.LogWarning("Rejected Wompi event because its checksum header did not match.");
+                return await RejectWebhookAsync(webhookLog, "Wompi checksum header does not match.");
             }
 
             if (!request.Data.TryGetProperty("transaction", out var transaction) ||
+                transaction.ValueKind != JsonValueKind.Object ||
                 !TryGetString(transaction, "reference", out var reference) ||
                 !TryGetString(transaction, "status", out var transactionStatus) ||
                 !TryGetString(transaction, "id", out var transactionId) ||
@@ -202,7 +242,7 @@ namespace TelePsy.BLL.Services
                 !TryGetInt64(transaction, "amount_in_cents", out var amountInCents))
             {
                 _logger.LogWarning("Rejected Wompi transaction event with missing transaction fields.");
-                return false;
+                return await RejectWebhookAsync(webhookLog, "Wompi transaction fields are missing or invalid.");
             }
 
             var attempt = (await _unitOfWork.Repository<PaymentAttempt>().GetAsync(
@@ -213,14 +253,14 @@ namespace TelePsy.BLL.Services
             if (attempt == null)
             {
                 _logger.LogWarning("No Wompi payment attempt found for reference {Reference}.", reference);
-                return false;
+                return await RejectWebhookAsync(webhookLog, "No payment attempt matches the Wompi reference.");
             }
 
             if (!string.Equals(currency, attempt.Currency, StringComparison.Ordinal) ||
                 amountInCents != ToAmountInCents(attempt.Amount))
             {
                 _logger.LogWarning("Wompi event values do not match payment attempt {Reference}.", reference);
-                return false;
+                return await RejectWebhookAsync(webhookLog, "Wompi amount or currency does not match the payment.");
             }
 
             if (transactionStatus != "PENDING" &&
@@ -230,12 +270,16 @@ namespace TelePsy.BLL.Services
                 transactionStatus != "VOIDED")
             {
                 _logger.LogWarning("Unsupported Wompi transaction status {Status}.", transactionStatus);
-                return false;
+                return await RejectWebhookAsync(webhookLog, "Unsupported Wompi transaction status.");
             }
 
             if (IsTerminalWompiStatus(attempt.Status) &&
                 (attempt.Status == transactionStatus || transactionStatus != "APPROVED"))
             {
+                await CompleteWebhookLogAsync(
+                    webhookLog,
+                    "Processed",
+                    "Duplicate terminal event; no payment changes were applied.");
                 return true;
             }
 
@@ -269,7 +313,7 @@ namespace TelePsy.BLL.Services
                 _unitOfWork.Repository<Payment>().Update(payment);
             }
 
-            await _unitOfWork.CompleteAsync();
+            await CompleteWebhookLogAsync(webhookLog, "Processed", "Wompi event processed successfully.");
 
             if (transactionStatus == "APPROVED" && !wasCompleted)
             {
@@ -278,6 +322,73 @@ namespace TelePsy.BLL.Services
 
             return true;
         }
+
+        private async Task<bool> RejectWebhookAsync(WompiWebhookLog webhookLog, string message)
+        {
+            await CompleteWebhookLogAsync(webhookLog, "Rejected", message);
+            return false;
+        }
+
+        private async Task CompleteWebhookLogAsync(
+            WompiWebhookLog webhookLog,
+            string status,
+            string message)
+        {
+            webhookLog.ProcessingStatus = status;
+            webhookLog.ProcessingMessage = message;
+            _unitOfWork.Repository<WompiWebhookLog>().Update(webhookLog);
+            await _unitOfWork.CompleteAsync();
+        }
+
+        private static WompiWebhookLog CreateWebhookLog(WompiEventRequest request)
+        {
+            var log = new WompiWebhookLog
+            {
+                EventType = Limit(request.Event, 100),
+                Environment = Limit(request.Environment, 32),
+                EventTimestamp = request.Timestamp,
+                ReceivedAt = DateTime.UtcNow
+            };
+
+            if (request.Data.ValueKind != JsonValueKind.Object ||
+                !request.Data.TryGetProperty("transaction", out var transaction) ||
+                transaction.ValueKind != JsonValueKind.Object)
+            {
+                return log;
+            }
+
+            if (TryGetString(transaction, "reference", out var reference))
+            {
+                log.Reference = Limit(reference, 255);
+            }
+
+            if (TryGetString(transaction, "id", out var transactionId))
+            {
+                log.TransactionId = Limit(transactionId, 255);
+            }
+
+            if (TryGetString(transaction, "status", out var transactionStatus))
+            {
+                log.TransactionStatus = Limit(transactionStatus, 32);
+            }
+
+            if (TryGetString(transaction, "currency", out var currency))
+            {
+                log.Currency = Limit(currency, 3);
+            }
+
+            if (TryGetInt64(transaction, "amount_in_cents", out var amountInCents))
+            {
+                log.AmountInCents = amountInCents;
+            }
+
+            return log;
+        }
+
+        private static string Limit(string? value, int maxLength) =>
+            string.IsNullOrEmpty(value) || value.Length <= maxLength
+                ? value ?? string.Empty
+                : value[..maxLength];
 
         public async Task<PaymentStatusDto?> GetPaymentStatusAsync(string reference, string userId)
         {

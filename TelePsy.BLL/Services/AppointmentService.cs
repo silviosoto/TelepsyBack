@@ -213,7 +213,7 @@ namespace TelePsy.BLL.Services
             }
         }
 
-        public async Task MarkAppointmentAsCompletedAsync(int appointmentId)
+        public async Task MarkAppointmentAsCompletedAsync(int appointmentId, string userId)
         {
             var appointment = await _unitOfWork.Repository<Appointment>().GetFirstOrDefaultAsync(
                 a => a.Id == appointmentId,
@@ -221,6 +221,13 @@ namespace TelePsy.BLL.Services
             );
 
             if (appointment == null) throw new Exception("Appointment not found");
+            if (appointment.Psychologist?.Person?.UserId != userId)
+                throw new UnauthorizedAccessException("No tienes permiso para completar esta cita.");
+            if (appointment.Status != AppointmentStatus.Confirmed &&
+                appointment.Status != AppointmentStatus.Completed)
+                throw new InvalidOperationException("Solo se pueden completar citas confirmadas.");
+            if (appointment.Status == AppointmentStatus.Completed)
+                return;
 
             appointment.Status = AppointmentStatus.Completed;
             _unitOfWork.Repository<Appointment>().Update(appointment);
@@ -495,7 +502,7 @@ namespace TelePsy.BLL.Services
                 activePackage.UsedSessions++;
                 _unitOfWork.Repository<SessionPackage>().Update(activePackage);
 
-                // Generate Zoom link
+                // Generate Daily room
                 try
                 {
                     // Mock object to pass to video service or fetch full
@@ -506,7 +513,7 @@ namespace TelePsy.BLL.Services
                 }
                 catch (Exception ex)
                 {
-                    Console.WriteLine($"Error generating Zoom link: {ex.Message}");
+                    Console.WriteLine($"Error generating Daily room: {ex.Message}");
                 }
 
                 await _unitOfWork.Repository<Appointment>().AddAsync(appointment);
@@ -652,27 +659,51 @@ namespace TelePsy.BLL.Services
             };
         }
 
-        public async Task<string> JoinAppointmentAsync(int appointmentId, string userId, string role)
+        public async Task<JoinAppointmentSessionDto> JoinAppointmentAsync(int appointmentId, string userId, string role)
         {
             var appointment = await _unitOfWork.Repository<Appointment>().GetFirstOrDefaultAsync(
                 a => a.Id == appointmentId,
-                "Patient.Person,Psychologist.Person.User");
+                "Patient.Person.User,Psychologist.Person.User,Therapy");
             if (appointment == null) throw new Exception("Appointment not found");
-            if (appointment.Status != AppointmentStatus.Confirmed)
+            if (appointment.Status != AppointmentStatus.Confirmed &&
+                appointment.Status != AppointmentStatus.Completed)
                 throw new InvalidOperationException("Solo puedes unirte a citas confirmadas.");
 
-            if (string.IsNullOrWhiteSpace(appointment.VideoLink))
+            var isOwner = string.Equals(role, "Psychologist", StringComparison.OrdinalIgnoreCase)
+                && appointment.Psychologist?.Person?.UserId == userId;
+            var isPatient = string.Equals(role, "Patient", StringComparison.OrdinalIgnoreCase)
+                && appointment.Patient?.Person?.UserId == userId;
+            if (!isOwner && !isPatient)
+                throw new UnauthorizedAccessException("No tienes permiso para unirte a esta cita.");
+
+            if (!_videoService.IsMeetingLink(appointment.VideoLink))
             {
                 appointment.VideoLink = await _videoService.GenerateMeetingLinkAsync(appointment);
                 if (string.IsNullOrWhiteSpace(appointment.VideoLink))
                     throw new InvalidOperationException("No se pudo generar el enlace de la videollamada.");
             }
 
-            if (role == "Patient")
+            await _videoService.EnsureWaitingRoomEnabledAsync(appointment.VideoLink);
+
+            var participantDisplayName = isOwner
+                ? $"{appointment.Psychologist!.Person!.FirstName} {appointment.Psychologist.Person.LastName}"
+                : $"{appointment.Patient!.Person!.FirstName} {appointment.Patient.Person.LastName}";
+            var counterpartName = isOwner
+                ? $"{appointment.Patient!.Person!.FirstName} {appointment.Patient.Person.LastName}"
+                : $"{appointment.Psychologist!.Person!.FirstName} {appointment.Psychologist.Person.LastName}";
+            var token = isOwner
+                ? await _videoService.GenerateMeetingTokenAsync(
+                    appointment.VideoLink,
+                    participantDisplayName,
+                    isOwner: true,
+                    DateTimeOffset.UtcNow.AddHours(12))
+                : string.Empty;
+
+            if (isPatient)
             {
                 appointment.PatientJoinedAt = DateTime.UtcNow;
             }
-            else if (role == "Psychologist")
+            else
             {
                 appointment.PsychologistJoinedAt = DateTime.UtcNow;
             }
@@ -680,7 +711,21 @@ namespace TelePsy.BLL.Services
             _unitOfWork.Repository<Appointment>().Update(appointment);
             await _unitOfWork.CompleteAsync();
 
-            return appointment.VideoLink;
+            var roomUri = new Uri(appointment.VideoLink);
+            return new JoinAppointmentSessionDto
+            {
+                Link = appointment.VideoLink,
+                RoomUrl = appointment.VideoLink,
+                Token = token,
+                RoomName = roomUri.AbsolutePath.Trim('/'),
+                IsOwner = isOwner,
+                AppointmentId = appointment.Id,
+                ScheduledTime = appointment.ScheduledTime,
+                DurationMinutes = appointment.DurationMinutes,
+                TherapyName = appointment.Therapy?.Name ?? "Sesión de Psicología",
+                ParticipantDisplayName = participantDisplayName,
+                CounterpartName = counterpartName
+            };
         }
     }
 }

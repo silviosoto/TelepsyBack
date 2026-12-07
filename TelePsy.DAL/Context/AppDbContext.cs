@@ -17,6 +17,7 @@ namespace TelePsy.DAL.Context
         public DbSet<Appointment> Appointments { get; set; }
         public DbSet<Payment> Payments { get; set; }
         public DbSet<PaymentAttempt> PaymentAttempts { get; set; }
+        public DbSet<WompiWebhookLog> WompiWebhookLogs { get; set; }
         public DbSet<SessionPackage> SessionPackages { get; set; }
         public DbSet<ClinicalRecord> ClinicalRecords { get; set; }
         public DbSet<AuditLog> AuditLogs { get; set; }
@@ -167,6 +168,20 @@ namespace TelePsy.DAL.Context
                 entity.HasIndex(attempt => new { attempt.Provider, attempt.ProviderReference })
                     .IsUnique()
                     .HasFilter("[Provider] = N'Wompi'");
+            });
+
+            builder.Entity<WompiWebhookLog>(entity =>
+            {
+                entity.Property(log => log.EventType).IsRequired().HasMaxLength(100);
+                entity.Property(log => log.Environment).IsRequired().HasMaxLength(32);
+                entity.Property(log => log.Reference).HasMaxLength(255);
+                entity.Property(log => log.TransactionId).HasMaxLength(255);
+                entity.Property(log => log.TransactionStatus).HasMaxLength(32);
+                entity.Property(log => log.Currency).HasMaxLength(3);
+                entity.Property(log => log.ProcessingStatus).IsRequired().HasMaxLength(32);
+                entity.Property(log => log.ProcessingMessage).HasMaxLength(500);
+                entity.HasIndex(log => log.ReceivedAt);
+                entity.HasIndex(log => log.Reference);
             });
 
             // SessionPackage Configuration

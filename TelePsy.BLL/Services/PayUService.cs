@@ -85,18 +85,17 @@ namespace TelePsy.BLL.Services
                         _unitOfWork.Repository<SessionPackage>().Update(appointment.SessionPackage);
                     }
 
-                    // Generate Zoom link if it's an online session
+                    // Generate Daily room if it's an online session
                     try
                     {
                         if (string.IsNullOrEmpty(appointment.VideoLink))
                         {
-                            string zoomLink = await _videoService.GenerateMeetingLinkAsync(appointment);
-                            appointment.VideoLink = zoomLink;
+                            appointment.VideoLink = await _videoService.GenerateMeetingLinkAsync(appointment);
                         }
                     }
                     catch (Exception ex)
                     {
-                        Console.WriteLine($"Error generating Zoom link: {ex.Message}");
+                        Console.WriteLine($"Error generating Daily room: {ex.Message}");
                     }
 
                     _unitOfWork.Repository<Appointment>().Update(appointment);

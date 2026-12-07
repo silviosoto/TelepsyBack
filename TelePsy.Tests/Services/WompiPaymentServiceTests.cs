@@ -24,8 +24,10 @@ namespace TelePsy.Tests
             var unitOfWork = new Mock<IUnitOfWork>();
             var paymentRepository = new Mock<IGenericRepository<Payment>>();
             var attemptRepository = new Mock<IGenericRepository<PaymentAttempt>>();
+            var webhookLogRepository = new Mock<IGenericRepository<WompiWebhookLog>>();
             var invoiceRepository = new Mock<IGenericRepository<Invoice>>();
             var appointmentRepository = new Mock<IGenericRepository<Appointment>>();
+            var webhookLogs = new List<WompiWebhookLog>();
             var emailService = new Mock<IEmailService>();
             var videoService = new Mock<IVideoService>();
             var payment = new Payment
@@ -81,8 +83,15 @@ namespace TelePsy.Tests
                 .Returns(Task.CompletedTask);
             videoService.Setup(service => service.GenerateMeetingLinkAsync(appointment))
                 .ReturnsAsync("https://meeting.example/appointment");
+            webhookLogRepository
+                .Setup(repository => repository.AddAsync(It.IsAny<WompiWebhookLog>()))
+                .Callback<WompiWebhookLog>(webhookLogs.Add)
+                .Returns(Task.CompletedTask);
+            webhookLogRepository
+                .Setup(repository => repository.Update(It.IsAny<WompiWebhookLog>()));
             unitOfWork.Setup(work => work.Repository<PaymentAttempt>()).Returns(attemptRepository.Object);
             unitOfWork.Setup(work => work.Repository<Payment>()).Returns(paymentRepository.Object);
+            unitOfWork.Setup(work => work.Repository<WompiWebhookLog>()).Returns(webhookLogRepository.Object);
             unitOfWork.Setup(work => work.Repository<Invoice>()).Returns(invoiceRepository.Object);
             unitOfWork.Setup(work => work.Repository<Appointment>()).Returns(appointmentRepository.Object);
             unitOfWork.Setup(work => work.CompleteAsync()).ReturnsAsync(1);
@@ -134,8 +143,8 @@ namespace TelePsy.Tests
                 }
             };
 
-            var firstResult = await service.ProcessWompiEventAsync(request, request.Signature.Checksum);
-            var duplicateResult = await service.ProcessWompiEventAsync(request, request.Signature.Checksum);
+            var firstResult = await service.ProcessWompiEventAsync(request, request.Signature!.Checksum);
+            var duplicateResult = await service.ProcessWompiEventAsync(request, request.Signature!.Checksum);
 
             firstResult.Should().BeTrue();
             duplicateResult.Should().BeTrue();
@@ -147,6 +156,83 @@ namespace TelePsy.Tests
             appointment.Status.Should().Be(AppointmentStatus.Confirmed);
             appointment.VideoLink.Should().Be("https://meeting.example/appointment");
             emailService.Verify(service => service.SendPaymentConfirmationAsync(appointment), Times.Once);
+            webhookLogs.Should().HaveCount(2);
+            webhookLogs.Should().OnlyContain(log =>
+                log.ProcessingStatus == "Processed" &&
+                log.SignatureValid == true &&
+                log.Reference == reference &&
+                log.TransactionId == "wompi-tx-1");
+            webhookLogs[1].ProcessingMessage.Should().Contain("Duplicate terminal event");
+        }
+
+        [Fact]
+        public async Task ProcessWompiEventAsync_PersistsRejectedEventWithoutChecksum()
+        {
+            var unitOfWork = new Mock<IUnitOfWork>();
+            var webhookLogRepository = new Mock<IGenericRepository<WompiWebhookLog>>();
+            WompiWebhookLog? savedLog = null;
+            webhookLogRepository
+                .Setup(repository => repository.AddAsync(It.IsAny<WompiWebhookLog>()))
+                .Callback<WompiWebhookLog>(log => savedLog = log)
+                .Returns(Task.CompletedTask);
+            webhookLogRepository
+                .Setup(repository => repository.Update(It.IsAny<WompiWebhookLog>()));
+            unitOfWork.Setup(work => work.Repository<WompiWebhookLog>())
+                .Returns(webhookLogRepository.Object);
+            unitOfWork.Setup(work => work.CompleteAsync()).ReturnsAsync(1);
+
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Wompi:EventSecret"] = "test_events_secret",
+                    ["Wompi:Environment"] = "test"
+                })
+                .Build();
+            var service = new WompiPaymentService(
+                unitOfWork.Object,
+                configuration,
+                new Mock<IEmailService>().Object,
+                new Mock<IVideoService>().Object,
+                NullLogger<WompiPaymentService>.Instance);
+            using var eventData = JsonDocument.Parse(JsonSerializer.Serialize(new
+            {
+                transaction = new
+                {
+                    id = "wompi-tx-rejected",
+                    reference = "TP-42-invalid",
+                    status = "APPROVED",
+                    currency = "COP",
+                    amount_in_cents = 10_000_000
+                }
+            }));
+            var request = new TelePsy.Domain.DTOs.WompiEventRequest
+            {
+                Event = "transaction.updated",
+                Data = eventData.RootElement,
+                Environment = "test",
+                Timestamp = 123456,
+                Signature = new TelePsy.Domain.DTOs.WompiEventSignature
+                {
+                    Properties = new List<string>
+                    {
+                        "transaction.id",
+                        "transaction.status",
+                        "transaction.amount_in_cents"
+                    },
+                    Checksum = new string('0', 64)
+                }
+            };
+
+            var processed = await service.ProcessWompiEventAsync(request, request.Signature!.Checksum);
+
+            processed.Should().BeFalse();
+            savedLog.Should().NotBeNull();
+            savedLog!.ProcessingStatus.Should().Be("Rejected");
+            savedLog.ProcessingMessage.Should().Be("Wompi event signature is invalid.");
+            savedLog.SignatureValid.Should().BeFalse();
+            savedLog.Reference.Should().Be("TP-42-invalid");
+            savedLog.TransactionId.Should().Be("wompi-tx-rejected");
+            webhookLogRepository.Verify(repository => repository.Update(savedLog), Times.Once);
         }
 
         [Fact]

@@ -95,7 +95,7 @@ namespace TelePsy.Tests
                 .ReturnsAsync(new List<Appointment> { appointment });
 
             _mockVideoService.Setup(v => v.GenerateMeetingLinkAsync(It.IsAny<Appointment>()))
-                .ReturnsAsync("https://zoom.link");
+                .ReturnsAsync("https://meeting.daily.co/appointment");
 
             // Calculate valid signature for the test
             string apiKey = "test-api-key";
@@ -119,7 +119,7 @@ namespace TelePsy.Tests
             result.Should().BeTrue();
             payment.Status.Should().Be("Completed");
             appointment.Status.Should().Be(AppointmentStatus.Confirmed);
-            appointment.VideoLink.Should().Be("https://zoom.link");
+            appointment.VideoLink.Should().Be("https://meeting.daily.co/appointment");
             _mockPaymentRepository.Verify(r => r.Update(payment), Times.Once);
             _mockEmailService.Verify(e => e.SendAppointmentNotificationAsync(It.IsAny<Appointment>()), Times.AtLeastOnce);
             _mockUnitOfWork.Verify(u => u.CompleteAsync(), Times.AtLeastOnce);

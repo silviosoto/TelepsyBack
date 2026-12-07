@@ -48,4 +48,35 @@ namespace TelePsy.Domain.DTOs
         public string Currency { get; init; } = "COP";
         public string? TransactionId { get; init; }
     }
+
+    public sealed class WompiConfigurationStatusDto
+    {
+        [JsonPropertyName("Wompi__Environment")]
+        public string Environment { get; init; } = string.Empty;
+
+        [JsonPropertyName("Wompi__PublicKey")]
+        public string? PublicKey { get; init; }
+
+        public string PublicKeyEnvironment { get; init; } = "unknown";
+        public int PublicKeyLength { get; init; }
+
+        [JsonPropertyName("Wompi__IntegritySecret")]
+        public WompiSecretStatusDto IntegritySecret { get; init; } = new();
+
+        [JsonPropertyName("Wompi__EventSecret")]
+        public WompiSecretStatusDto EventSecret { get; init; } = new();
+
+        public bool RedirectUrlConfigured { get; init; }
+        public string? RedirectUrlHost { get; init; }
+        public bool RedirectUrlValid { get; init; }
+        public bool CheckoutConfigurationValid { get; init; }
+        public bool EventConfigurationValid { get; init; }
+    }
+
+    public sealed class WompiSecretStatusDto
+    {
+        public bool IsConfigured { get; init; }
+        public bool EnvironmentMatches { get; init; }
+        public string Value => "[REDACTED]";
+    }
 }

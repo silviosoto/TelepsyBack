@@ -185,7 +185,10 @@ namespace TelePsy.API.Controllers
         {
             try
             {
-                await _appointmentService.MarkAppointmentAsCompletedAsync(id);
+                var userId = GetCurrentUserId();
+                if (string.IsNullOrEmpty(userId)) return Unauthorized();
+
+                await _appointmentService.MarkAppointmentAsCompletedAsync(id, userId);
                 return Ok(new { message = "Cita marcada como completada" });
             }
             catch (Exception ex)
@@ -233,9 +236,12 @@ namespace TelePsy.API.Controllers
                 if (string.IsNullOrEmpty(userId)) return Unauthorized();
 
                 var role = User.FindFirstValue(ClaimTypes.Role);
-                var link = await _appointmentService.JoinAppointmentAsync(id, userId, role ?? "");
-                
-                return Ok(new { link });
+                var session = await _appointmentService.JoinAppointmentAsync(id, userId, role ?? "");
+                return Ok(session);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return Forbid();
             }
             catch (Exception ex)
             {
