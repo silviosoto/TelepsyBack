@@ -14,6 +14,7 @@ namespace TelePsy.Domain.Entities
         
         public string Description { get; set; }
         public decimal UnitPrice { get; set; }
+        public decimal CommissionRate { get; set; } // e.g., 0.30 for 30%
         public decimal CommissionAmount { get; set; } // 0 for Patient Invoice
         public decimal Total { get; set; } // UnitPrice - CommissionAmount (for Payout) or UnitPrice (for Patient)
     }

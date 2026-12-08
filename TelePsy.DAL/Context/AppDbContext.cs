@@ -34,6 +34,7 @@ namespace TelePsy.DAL.Context
         public DbSet<PsychologistSpecialty> PsychologistSpecialties { get; set; }
         public DbSet<Department> Departments { get; set; }
         public DbSet<City> Cities { get; set; }
+        public DbSet<Review> Reviews { get; set; }
 
         protected override void OnModelCreating(ModelBuilder builder)
         {
@@ -128,6 +129,14 @@ namespace TelePsy.DAL.Context
                     .HasForeignKey(i => i.PsychologistId)
                     .OnDelete(DeleteBehavior.Restrict);
 
+                entity.HasOne(i => i.ProcessedByUser)
+                    .WithMany()
+                    .HasForeignKey(i => i.ProcessedByUserId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.Property(i => i.ProcessedByName).HasMaxLength(200);
+                entity.Property(i => i.PaymentAccountSnapshot).HasMaxLength(250);
+
                 entity.HasOne(i => i.Payment)
                     .WithOne(p => p.PatientInvoice)
                     .HasForeignKey<
@@ -150,6 +159,8 @@ namespace TelePsy.DAL.Context
                     .WithMany() // Appointment doesn't need to know about details directly
                     .HasForeignKey(d => d.AppointmentId)
                     .OnDelete(DeleteBehavior.Restrict);
+
+                entity.Property(d => d.CommissionRate).HasColumnType("decimal(5,4)");
             });
 
             builder.Entity<PaymentAttempt>(entity =>
@@ -292,6 +303,33 @@ namespace TelePsy.DAL.Context
                 entity.HasMany(r => r.EvolutionNotes)
                     .WithOne(n => n.ServiceAttentionRecord)
                     .HasForeignKey(n => n.ServiceAttentionRecordId)
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            // Review Configuration
+            builder.Entity<Review>(entity =>
+            {
+                entity.HasIndex(r => r.AppointmentId).IsUnique();
+                entity.HasIndex(r => new { r.PsychologistId, r.CreatedAt });
+
+                entity.Property(r => r.Rating).IsRequired();
+                entity.Property(r => r.Comment).HasMaxLength(1000);
+                entity.Property(r => r.IsAnonymous).HasDefaultValue(true);
+                entity.Property(r => r.CreatedAt).IsRequired();
+
+                entity.HasOne(r => r.Appointment)
+                    .WithOne(a => a.Review)
+                    .HasForeignKey<Review>(r => r.AppointmentId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(r => r.Patient)
+                    .WithMany(p => p.Reviews)
+                    .HasForeignKey(r => r.PatientId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(r => r.Psychologist)
+                    .WithMany(p => p.Reviews)
+                    .HasForeignKey(r => r.PsychologistId)
                     .OnDelete(DeleteBehavior.Restrict);
             });
 

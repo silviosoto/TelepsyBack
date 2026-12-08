@@ -437,8 +437,19 @@ namespace TelePsy.DAL.Migrations
                     b.Property<int?>("PatientId")
                         .HasColumnType("int");
 
+                    b.Property<string>("PaymentAccountSnapshot")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
                     b.Property<int?>("PaymentId")
                         .HasColumnType("int");
+
+                    b.Property<string>("ProcessedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("ProcessedByUserId")
+                        .HasColumnType("nvarchar(450)");
 
                     b.Property<int?>("PsychologistId")
                         .HasColumnType("int");
@@ -455,6 +466,8 @@ namespace TelePsy.DAL.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("PatientId");
+
+                    b.HasIndex("ProcessedByUserId");
 
                     b.HasIndex("PsychologistId");
 
@@ -474,6 +487,9 @@ namespace TelePsy.DAL.Migrations
 
                     b.Property<decimal>("CommissionAmount")
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("CommissionRate")
+                        .HasColumnType("decimal(5,4)");
 
                     b.Property<string>("Description")
                         .IsRequired()
@@ -877,6 +893,50 @@ namespace TelePsy.DAL.Migrations
                     b.HasIndex("ServiceAttentionRecordId");
 
                     b.ToTable("PsychologyNotes");
+                });
+
+            modelBuilder.Entity("TelePsy.Domain.Entities.Review", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AppointmentId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsAnonymous")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<int>("PatientId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PsychologistId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Rating")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AppointmentId")
+                        .IsUnique();
+
+                    b.HasIndex("PatientId");
+
+                    b.HasIndex("PsychologistId", "CreatedAt");
+
+                    b.ToTable("Reviews");
                 });
 
             modelBuilder.Entity("TelePsy.Domain.Entities.ServiceAttentionRecord", b =>
@@ -1359,12 +1419,19 @@ namespace TelePsy.DAL.Migrations
                         .HasForeignKey("PatientId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("TelePsy.Domain.Entities.User", "ProcessedByUser")
+                        .WithMany()
+                        .HasForeignKey("ProcessedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("TelePsy.Domain.Entities.Psychologist", "Psychologist")
                         .WithMany()
                         .HasForeignKey("PsychologistId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Patient");
+
+                    b.Navigation("ProcessedByUser");
 
                     b.Navigation("Psychologist");
                 });
@@ -1519,6 +1586,33 @@ namespace TelePsy.DAL.Migrations
                     b.Navigation("ServiceAttentionRecord");
                 });
 
+            modelBuilder.Entity("TelePsy.Domain.Entities.Review", b =>
+                {
+                    b.HasOne("TelePsy.Domain.Entities.Appointment", "Appointment")
+                        .WithOne("Review")
+                        .HasForeignKey("TelePsy.Domain.Entities.Review", "AppointmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TelePsy.Domain.Entities.Patient", "Patient")
+                        .WithMany("Reviews")
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TelePsy.Domain.Entities.Psychologist", "Psychologist")
+                        .WithMany("Reviews")
+                        .HasForeignKey("PsychologistId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Appointment");
+
+                    b.Navigation("Patient");
+
+                    b.Navigation("Psychologist");
+                });
+
             modelBuilder.Entity("TelePsy.Domain.Entities.ServiceAttentionRecord", b =>
                 {
                     b.HasOne("TelePsy.Domain.Entities.Appointment", "InitialAppointment")
@@ -1602,6 +1696,8 @@ namespace TelePsy.DAL.Migrations
                 {
                     b.Navigation("Payment")
                         .IsRequired();
+
+                    b.Navigation("Review");
                 });
 
             modelBuilder.Entity("TelePsy.Domain.Entities.Department", b =>
@@ -1622,6 +1718,8 @@ namespace TelePsy.DAL.Migrations
                     b.Navigation("Appointments");
 
                     b.Navigation("ClinicalRecords");
+
+                    b.Navigation("Reviews");
                 });
 
             modelBuilder.Entity("TelePsy.Domain.Entities.Payment", b =>
@@ -1632,6 +1730,8 @@ namespace TelePsy.DAL.Migrations
             modelBuilder.Entity("TelePsy.Domain.Entities.Psychologist", b =>
                 {
                     b.Navigation("Appointments");
+
+                    b.Navigation("Reviews");
 
                     b.Navigation("Specialties");
 

@@ -25,7 +25,11 @@ namespace TelePsy.BLL.Services
                 includeProperties: "Person.User,Therapies.Therapy,Specialties.Specialty"
             )).FirstOrDefault();
 
-            if (psychologist != null) await ResolvePsychologistUrlsAsync(psychologist);
+            if (psychologist != null)
+            {
+                await ResolvePsychologistUrlsAsync(psychologist);
+                await PopulateReviewStatsAsync(new[] { psychologist });
+            }
             return psychologist;
         }
 
@@ -36,6 +40,10 @@ namespace TelePsy.BLL.Services
                 includeProperties: "Person.User,Therapies.Therapy,Specialties.Specialty"
             )).FirstOrDefault();
 
+            if (psychologist != null)
+            {
+                await PopulateReviewStatsAsync(new[] { psychologist });
+            }
             // if (psychologist != null) await ResolvePsychologistUrlsAsync(psychologist);
             return psychologist;
         }
@@ -80,23 +88,55 @@ namespace TelePsy.BLL.Services
 
         public async Task<IEnumerable<Psychologist>> GetAllPsychologistsAsync()
         {
-            var psychologists = await _unitOfWork.Repository<Psychologist>().GetAsync(
+            var psychologists = (await _unitOfWork.Repository<Psychologist>().GetAsync(
                 includeProperties: "Person"
-            );
+            )).ToList();
 
             foreach (var p in psychologists) await ResolvePsychologistUrlsAsync(p);
+            await PopulateReviewStatsAsync(psychologists);
             return psychologists;
         }
 
         public async Task<IEnumerable<Psychologist>> GetVerifiedPsychologistsAsync()
         {
-            var psychologists = await _unitOfWork.Repository<Psychologist>().GetAsync(
+            var psychologists = (await _unitOfWork.Repository<Psychologist>().GetAsync(
                 p => p.IsVerified && p.IsActive,
                 includeProperties: "Person,Therapies.Therapy,Specialties.Specialty"
-            );
+            )).ToList();
 
             foreach (var p in psychologists) await ResolvePsychologistUrlsAsync(p);
+            await PopulateReviewStatsAsync(psychologists);
             return psychologists;
+        }
+
+        private async Task PopulateReviewStatsAsync(IEnumerable<Psychologist> psychologists)
+        {
+            var list = psychologists.ToList();
+            if (list.Count == 0) return;
+
+            var psychologistIds = list.Select(p => p.Id).Distinct().ToList();
+            var reviews = await _unitOfWork.Repository<Review>().FindAsync(r => psychologistIds.Contains(r.PsychologistId));
+
+            var statsByPsychologist = reviews
+                .GroupBy(r => r.PsychologistId)
+                .ToDictionary(
+                    g => g.Key,
+                    g => (Average: Math.Round(g.Average(r => r.Rating), 1), Count: g.Count())
+                );
+
+            foreach (var p in list)
+            {
+                if (statsByPsychologist.TryGetValue(p.Id, out var stats))
+                {
+                    p.AverageRating = stats.Average;
+                    p.ReviewsCount = stats.Count;
+                }
+                else
+                {
+                    p.AverageRating = 0;
+                    p.ReviewsCount = 0;
+                }
+            }
         }
 
         private async Task ResolvePsychologistUrlsAsync(Psychologist p)

@@ -25,6 +25,9 @@ namespace TelePsy.Domain.DTOs
         public string RoomName { get; set; } = string.Empty;
         public bool IsOwner { get; set; }
         public int AppointmentId { get; set; }
+        public int PsychologistId { get; set; }
+        public int AppointmentStatus { get; set; }
+        public bool HasReview { get; set; }
         public DateTime ScheduledTime { get; set; }
         public int DurationMinutes { get; set; }
         public string TherapyName { get; set; } = string.Empty;
@@ -57,6 +60,10 @@ namespace TelePsy.Domain.DTOs
         public bool IsPackage { get; set; }
         public int? SessionPackageId { get; set; }
         public string? ReasonForConsultation { get; set; }
+        public bool HasReview { get; set; }
+        public int? ReviewRating { get; set; }
+        public string? ReviewComment { get; set; }
+        public bool? ReviewIsAnonymous { get; set; }
     }
 
     public class PersonSummaryDto

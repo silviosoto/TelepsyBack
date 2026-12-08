@@ -1,10 +1,14 @@
 using ClosedXML.Excel;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System;
+using System.IO;
+using System.Linq;
+using System.Security.Claims;
+using System.Threading;
 using System.Threading.Tasks;
 using TelePsy.BLL.Interfaces;
 using TelePsy.Domain.DTOs;
-using System.Linq;
 
 namespace TelePsy.API.Controllers
 {
@@ -83,6 +87,30 @@ namespace TelePsy.API.Controllers
             var dict = dto.ToDictionary(x => x.Sessions, x => x.DiscountPercentage);
             await _adminService.UpdatePackageDiscountsAsync(dict);
             return Ok();
+        }
+
+        [HttpGet("social-links")]
+        public async Task<IActionResult> GetSocialLinks(CancellationToken cancellationToken = default)
+        {
+            var links = await _adminService.GetSocialLinksAsync(cancellationToken);
+            return Ok(links);
+        }
+
+        [HttpPut("social-links")]
+        public async Task<IActionResult> UpdateSocialLinks([FromBody] SocialLinksDto dto, CancellationToken cancellationToken = default)
+        {
+            if (dto == null)
+            {
+                return BadRequest(new
+                {
+                    isSuccess = false,
+                    message = "Los datos de redes sociales son obligatorios.",
+                    errors = new[] { new { code = "InvalidPayload", message = "Los datos de redes sociales son obligatorios." } }
+                });
+            }
+
+            var updated = await _adminService.UpdateSocialLinksAsync(dto, cancellationToken);
+            return Ok(updated);
         }
 
         [HttpGet("patients")]
@@ -353,11 +381,26 @@ namespace TelePsy.API.Controllers
         }
 
         [HttpPost("payments/payout")]
-        public async Task<IActionResult> ProcessPsychologistPayout([FromBody] PsychologistPayoutRequestDto request)
+        public async Task<IActionResult> ProcessPsychologistPayout(
+            [FromBody] PsychologistPayoutRequestDto request,
+            CancellationToken cancellationToken = default)
         {
             try
             {
-                await _adminService.ProcessPsychologistPayoutAsync(request);
+                var processedByUserId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                var firstName = User.FindFirst("FirstName")?.Value;
+                var lastName = User.FindFirst("LastName")?.Value;
+                var fullName = $"{firstName} {lastName}".Trim();
+                var processedByName = !string.IsNullOrWhiteSpace(fullName)
+                    ? fullName
+                    : User.FindFirst(ClaimTypes.Name)?.Value;
+
+                await _adminService.ProcessPsychologistPayoutAsync(
+                    request,
+                    processedByUserId,
+                    processedByName,
+                    cancellationToken);
+
                 return Ok(new { Message = "Payout processed successfully" });
             }
             catch (System.Exception ex)

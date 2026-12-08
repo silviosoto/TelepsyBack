@@ -90,7 +90,11 @@ namespace TelePsy.API.Controllers
                     VideoLink = a.VideoLink,
                     IsPackage = a.SessionPackageId.HasValue,
                     SessionPackageId = a.SessionPackageId,
-                    ReasonForConsultation = a.ReasonForConsultation
+                    ReasonForConsultation = a.ReasonForConsultation,
+                    HasReview = a.Review != null,
+                    ReviewRating = a.Review?.Rating,
+                    ReviewComment = a.Review?.Comment,
+                    ReviewIsAnonymous = a.Review?.IsAnonymous
                 });
 
                 return Ok(dtos);

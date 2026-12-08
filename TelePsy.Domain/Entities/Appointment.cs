@@ -38,6 +38,8 @@ namespace TelePsy.Domain.Entities
 
         public string? ReasonForConsultation { get; set; }
 
+        public Review? Review { get; set; }
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     }
 }

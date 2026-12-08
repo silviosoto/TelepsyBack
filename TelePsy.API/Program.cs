@@ -127,6 +127,7 @@ builder.Services.AddScoped<IServiceAttentionRecordService, ServiceAttentionRecor
 builder.Services.AddScoped<IPatientService, PatientService>();
 builder.Services.AddScoped<IInvoiceService, InvoiceService>();
 builder.Services.AddScoped<IPsychologistService, PsychologistService>();
+builder.Services.AddScoped<IReviewService, ReviewService>();
 builder.Services.AddHttpClient<IVideoService, DailyVideoService>(client =>
 {
     client.BaseAddress = new Uri("https://api.daily.co/v1/");

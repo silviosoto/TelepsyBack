@@ -68,7 +68,7 @@ namespace TelePsy.BLL.Services
         public async Task<IEnumerable<Appointment>> GetAppointmentsForPatientAsync(int patientId)
         {
             return await _unitOfWork.Repository<Appointment>().GetAsync(a => a.PatientId == patientId,
-                includeProperties: "Patient.Person,Psychologist.Person,Therapy,SessionPackage");
+                includeProperties: "Patient.Person,Psychologist.Person,Therapy,SessionPackage,Review");
         }
 
         public async Task<IEnumerable<Appointment>> GetPatientAppointmentsByUserIdAsync(string userId)
@@ -663,7 +663,7 @@ namespace TelePsy.BLL.Services
         {
             var appointment = await _unitOfWork.Repository<Appointment>().GetFirstOrDefaultAsync(
                 a => a.Id == appointmentId,
-                "Patient.Person.User,Psychologist.Person.User,Therapy");
+                "Patient.Person.User,Psychologist.Person.User,Therapy,Review");
             if (appointment == null) throw new Exception("Appointment not found");
             if (appointment.Status != AppointmentStatus.Confirmed &&
                 appointment.Status != AppointmentStatus.Completed)
@@ -720,6 +720,9 @@ namespace TelePsy.BLL.Services
                 RoomName = roomUri.AbsolutePath.Trim('/'),
                 IsOwner = isOwner,
                 AppointmentId = appointment.Id,
+                PsychologistId = appointment.PsychologistId,
+                AppointmentStatus = (int)appointment.Status,
+                HasReview = appointment.Review != null,
                 ScheduledTime = appointment.ScheduledTime,
                 DurationMinutes = appointment.DurationMinutes,
                 TherapyName = appointment.Therapy?.Name ?? "Sesión de Psicología",

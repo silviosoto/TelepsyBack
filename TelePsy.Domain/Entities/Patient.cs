@@ -19,5 +19,6 @@ namespace TelePsy.Domain.Entities
         
         public ICollection<Appointment> Appointments { get; set; }
         public ICollection<ClinicalRecord> ClinicalRecords { get; set; }
+        public ICollection<Review> Reviews { get; set; } = new List<Review>();
     }
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using TelePsy.BLL.Interfaces;
 using TelePsy.DAL.Repositories;
@@ -160,6 +161,112 @@ namespace TelePsy.BLL.Services
 
             await _unitOfWork.CompleteAsync();
             await _auditService.LogAsync("Admin", "Update", "GlobalConfiguration", "PackageDiscounts", "Package discounts updated");
+        }
+
+        private const string WhatsAppUrlKey = "Social_WhatsAppUrl";
+        private const string InstagramUrlKey = "Social_InstagramUrl";
+        private const string FacebookUrlKey = "Social_FacebookUrl";
+        private const string TwitterUrlKey = "Social_TwitterUrl";
+        private const string LinkedInUrlKey = "Social_LinkedInUrl";
+        private const string TikTokUrlKey = "Social_TikTokUrl";
+        private const string YouTubeUrlKey = "Social_YouTubeUrl";
+
+        private static readonly string[] SocialLinkKeys =
+        {
+            WhatsAppUrlKey,
+            InstagramUrlKey,
+            FacebookUrlKey,
+            TwitterUrlKey,
+            LinkedInUrlKey,
+            TikTokUrlKey,
+            YouTubeUrlKey
+        };
+
+        public async Task<SocialLinksDto> GetSocialLinksAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var configs = await _unitOfWork.Repository<GlobalConfiguration>()
+                .GetAsync(c => SocialLinkKeys.Contains(c.Key));
+
+            var map = configs
+                .GroupBy(c => c.Key)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.LastUpdated).First().Value ?? string.Empty);
+
+            return new SocialLinksDto
+            {
+                WhatsAppUrl = map.GetValueOrDefault(WhatsAppUrlKey, string.Empty),
+                InstagramUrl = map.GetValueOrDefault(InstagramUrlKey, string.Empty),
+                FacebookUrl = map.GetValueOrDefault(FacebookUrlKey, string.Empty),
+                TwitterUrl = map.GetValueOrDefault(TwitterUrlKey, string.Empty),
+                LinkedInUrl = map.GetValueOrDefault(LinkedInUrlKey, string.Empty),
+                TikTokUrl = map.GetValueOrDefault(TikTokUrlKey, string.Empty),
+                YouTubeUrl = map.GetValueOrDefault(YouTubeUrlKey, string.Empty)
+            };
+        }
+
+        public async Task<SocialLinksDto> UpdateSocialLinksAsync(SocialLinksDto dto, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (dto == null)
+            {
+                throw new ArgumentNullException(nameof(dto));
+            }
+
+            var normalized = new SocialLinksDto
+            {
+                WhatsAppUrl = dto.WhatsAppUrl?.Trim() ?? string.Empty,
+                InstagramUrl = dto.InstagramUrl?.Trim() ?? string.Empty,
+                FacebookUrl = dto.FacebookUrl?.Trim() ?? string.Empty,
+                TwitterUrl = dto.TwitterUrl?.Trim() ?? string.Empty,
+                LinkedInUrl = dto.LinkedInUrl?.Trim() ?? string.Empty,
+                TikTokUrl = dto.TikTokUrl?.Trim() ?? string.Empty,
+                YouTubeUrl = dto.YouTubeUrl?.Trim() ?? string.Empty
+            };
+
+            var updates = new Dictionary<string, string>
+            {
+                { WhatsAppUrlKey, normalized.WhatsAppUrl },
+                { InstagramUrlKey, normalized.InstagramUrl },
+                { FacebookUrlKey, normalized.FacebookUrl },
+                { TwitterUrlKey, normalized.TwitterUrl },
+                { LinkedInUrlKey, normalized.LinkedInUrl },
+                { TikTokUrlKey, normalized.TikTokUrl },
+                { YouTubeUrlKey, normalized.YouTubeUrl }
+            };
+
+            var existingConfigs = (await _unitOfWork.Repository<GlobalConfiguration>()
+                .GetAsync(c => SocialLinkKeys.Contains(c.Key)))
+                .GroupBy(c => c.Key)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.LastUpdated).First());
+
+            foreach (var kvp in updates)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (!existingConfigs.TryGetValue(kvp.Key, out var config))
+                {
+                    config = new GlobalConfiguration
+                    {
+                        Key = kvp.Key,
+                        Value = kvp.Value,
+                        LastUpdated = DateTime.UtcNow
+                    };
+                    await _unitOfWork.Repository<GlobalConfiguration>().AddAsync(config);
+                }
+                else
+                {
+                    config.Value = kvp.Value;
+                    config.LastUpdated = DateTime.UtcNow;
+                    _unitOfWork.Repository<GlobalConfiguration>().Update(config);
+                }
+            }
+
+            await _unitOfWork.CompleteAsync();
+            await _auditService.LogAsync("Admin", "Update", "GlobalConfiguration", "SocialLinks", "Social media and WhatsApp support links updated");
+
+            return normalized;
         }
 
         public async Task<(IEnumerable<Patient> Patients, int TotalCount)> GetPatientsAsync(int page, int pageSize, string? searchTerm, DateTime? creationDate)
@@ -491,12 +598,26 @@ namespace TelePsy.BLL.Services
             return (pagedData, totalCount);
         }
 
-        public async Task ProcessPsychologistPayoutAsync(PsychologistPayoutRequestDto request)
+        public async Task ProcessPsychologistPayoutAsync(
+            PsychologistPayoutRequestDto request,
+            string? processedByUserId = null,
+            string? processedByName = null,
+            CancellationToken cancellationToken = default)
         {
-            await _invoiceService.GeneratePsychologistPayoutAsync(request.PsychologistId, request.AppointmentIds);
-            
-            await _auditService.LogAsync("Admin", "Payout", "Invoice", 
-                request.PsychologistId.ToString(), $"Payout processed for {request.AppointmentIds.Count} appointments");
+            var invoice = await _invoiceService.GeneratePsychologistPayoutAsync(
+                request.PsychologistId,
+                request.AppointmentIds,
+                processedByUserId,
+                processedByName,
+                cancellationToken);
+
+            var actorId = string.IsNullOrWhiteSpace(processedByUserId) ? "Admin" : processedByUserId;
+            await _auditService.LogAsync(
+                actorId,
+                "Payout",
+                "Invoice",
+                invoice.Id.ToString(),
+                $"Payout {invoice.InvoiceNumber} processed for psychologist {request.PsychologistId} ({request.AppointmentIds.Count} appointments)");
         }
 
         public async Task MarkPaymentAsPaidAsync(int paymentId)
