@@ -33,6 +33,7 @@ namespace TelePsy.Domain.Entities
         public ICollection<Appointment> Appointments { get; set; }
         public ICollection<PsychologistTherapy> Therapies { get; set; }
         public ICollection<PsychologistSpecialty> Specialties { get; set; }
+        public ICollection<WorkSchedule> WorkSchedules { get; set; } = new List<WorkSchedule>();
         public ICollection<Review> Reviews { get; set; } = new List<Review>();
     }
 }

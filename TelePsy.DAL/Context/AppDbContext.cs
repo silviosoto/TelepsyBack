@@ -109,6 +109,14 @@ namespace TelePsy.DAL.Context
                 entity.Property(e => e.LicenseNumber).IsRequired().HasMaxLength(50);
             });
 
+            builder.Entity<WorkSchedule>(entity =>
+            {
+                entity.HasOne(ws => ws.Psychologist)
+                    .WithMany(p => p.WorkSchedules)
+                    .HasForeignKey(ws => ws.PsychologistId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
             builder.Entity<Admin>(entity =>
             {
                 entity.HasOne(a => a.Person)
