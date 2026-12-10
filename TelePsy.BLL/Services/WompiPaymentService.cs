@@ -510,7 +510,7 @@ namespace TelePsy.BLL.Services
         {
             var appointment = (await _unitOfWork.Repository<Appointment>().GetAsync(
                 item => item.Id == appointmentId,
-                includeProperties: "Patient.Person,Psychologist.Person.User,Therapy,SessionPackage"
+                includeProperties: "Patient.Person.User,Psychologist.Person.User,Therapy,SessionPackage"
             )).FirstOrDefault();
 
             if (appointment == null)
@@ -535,11 +535,19 @@ namespace TelePsy.BLL.Services
             try
             {
                 await _emailService.SendAppointmentNotificationAsync(appointment);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogError(exception, "Could not send psychologist notification for appointment {AppointmentId}.", appointmentId);
+            }
+
+            try
+            {
                 await _emailService.SendPaymentConfirmationAsync(appointment);
             }
             catch (Exception exception)
             {
-                _logger.LogError(exception, "Could not send payment notifications for appointment {AppointmentId}.", appointmentId);
+                _logger.LogError(exception, "Could not send patient payment confirmation for appointment {AppointmentId}.", appointmentId);
             }
         }
 

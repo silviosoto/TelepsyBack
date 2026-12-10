@@ -203,8 +203,7 @@ namespace TelePsy.BLL.Services
 
                 try
                 {
-                    // Generic notification, logic deciding recipient is in EmailService
-                    await _emailService.SendAppointmentChangeNotificationAsync(appointment, "Cita Cancelada", "System");
+                    await _emailService.SendAppointmentChangeNotificationAsync(appointment, "Cita Cancelada", "Both");
                 }
                 catch (Exception ex)
                 {
@@ -235,7 +234,7 @@ namespace TelePsy.BLL.Services
 
             try
             {
-                await _emailService.SendAppointmentChangeNotificationAsync(appointment, "Cita Completada", "System");
+                await _emailService.SendAppointmentChangeNotificationAsync(appointment, "Cita Completada", "Psychologist");
             }
             catch (Exception ex)
             {
@@ -258,7 +257,7 @@ namespace TelePsy.BLL.Services
 
             try
             {
-                await _emailService.SendAppointmentChangeNotificationAsync(appointment, "No asistió a la cita", "System");
+                await _emailService.SendAppointmentChangeNotificationAsync(appointment, "No asistió a la cita", "Psychologist");
             }
             catch (Exception ex)
             {
@@ -318,7 +317,7 @@ namespace TelePsy.BLL.Services
 
             try
             {
-                await _emailService.SendAppointmentChangeNotificationAsync(appointment, "Cita Reagendada", "System");
+                await _emailService.SendAppointmentChangeNotificationAsync(appointment, "Cita Reagendada", "Both");
             }
             catch (Exception ex)
             {
@@ -518,6 +517,29 @@ namespace TelePsy.BLL.Services
 
                 await _unitOfWork.Repository<Appointment>().AddAsync(appointment);
                 await _unitOfWork.CompleteAsync();
+
+                var confirmedAppointment = await _unitOfWork.Repository<Appointment>().GetFirstOrDefaultAsync(
+                    a => a.Id == appointment.Id,
+                    includeProperties: "Patient.Person.User,Psychologist.Person.User,Therapy,SessionPackage"
+                ) ?? appointment;
+
+                try
+                {
+                    await _emailService.SendAppointmentNotificationAsync(confirmedAppointment);
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"Error sending psychologist notification for package booking: {ex.Message}");
+                }
+
+                try
+                {
+                    await _emailService.SendPaymentConfirmationAsync(confirmedAppointment);
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"Error sending patient confirmation for package booking: {ex.Message}");
+                }
 
                 return new BookingResponseDto
                 {

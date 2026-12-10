@@ -1,4 +1,4 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Configuration;
 using TelePsy.BLL.Interfaces;
@@ -71,7 +71,7 @@ namespace TelePsy.BLL.Services
 
                 var appointment = (await _unitOfWork.Repository<Appointment>().GetAsync(
                     a => a.Id == payment.AppointmentId,
-                    includeProperties: "Patient.Person,Psychologist.Person.User,Therapy,SessionPackage"
+                    includeProperties: "Patient.Person.User,Psychologist.Person.User,Therapy,SessionPackage"
                 )).FirstOrDefault();
 
                 if (appointment != null)
@@ -100,24 +100,28 @@ namespace TelePsy.BLL.Services
 
                     _unitOfWork.Repository<Appointment>().Update(appointment);
 
-                    // Send email notification to psychologist
+                    // Send email notifications independently so a failure in one does not block the other
+                    var fullAppointment = (await _unitOfWork.Repository<Appointment>().GetAsync(
+                        a => a.Id == appointment.Id,
+                        includeProperties: "Patient.Person.User,Psychologist.Person.User,Therapy,SessionPackage"
+                    )).FirstOrDefault() ?? appointment;
+
                     try
                     {
-                        var fullAppointment = (await _unitOfWork.Repository<Appointment>().GetAsync(
-                            a => a.Id == appointment.Id,
-                            includeProperties: "Patient.Person,Psychologist.Person.User,Therapy"
-                        )).FirstOrDefault();
-
-                        if (fullAppointment != null)
-                        {
-                            await _emailService.SendAppointmentNotificationAsync(fullAppointment);
-                            await _emailService.SendPaymentConfirmationAsync(fullAppointment);
-                        }
+                        await _emailService.SendAppointmentNotificationAsync(fullAppointment);
                     }
                     catch (Exception ex)
                     {
-                        // In production, log error but don't fail payment confirmation
-                        Console.WriteLine($"Error sending email notification: {ex.Message}");
+                        Console.WriteLine($"Error sending psychologist notification: {ex.Message}");
+                    }
+
+                    try
+                    {
+                        await _emailService.SendPaymentConfirmationAsync(fullAppointment);
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"Error sending patient payment confirmation: {ex.Message}");
                     }
                 }
             }

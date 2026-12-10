@@ -54,8 +54,8 @@ namespace TelePsy.Tests
             var appointment = new Appointment
             {
                 Id = 7,
-                Patient = new Patient { Person = new Person() },
-                Psychologist = new Psychologist { Person = new Person { User = new User() } },
+                Patient = new Patient { Person = new Person { User = new User { Email = "patient@telepsy.co" } } },
+                Psychologist = new Psychologist { Person = new Person { User = new User { Email = "psych@telepsy.co" } } },
                 Therapy = new Therapy()
             };
 
@@ -155,7 +155,13 @@ namespace TelePsy.Tests
             invoice.Status.Should().Be(InvoiceStatus.Paid);
             appointment.Status.Should().Be(AppointmentStatus.Confirmed);
             appointment.VideoLink.Should().Be("https://meeting.example/appointment");
+            emailService.Verify(service => service.SendAppointmentNotificationAsync(appointment), Times.Once);
             emailService.Verify(service => service.SendPaymentConfirmationAsync(appointment), Times.Once);
+            appointmentRepository.Verify(repository => repository.GetAsync(
+                It.IsAny<Expression<Func<Appointment, bool>>>(),
+                It.IsAny<Func<IQueryable<Appointment>, IOrderedQueryable<Appointment>>>(),
+                It.Is<string>(includes => includes.Contains("Patient.Person.User") && includes.Contains("Psychologist.Person.User"))),
+                Times.Once);
             webhookLogs.Should().HaveCount(2);
             webhookLogs.Should().OnlyContain(log =>
                 log.ProcessingStatus == "Processed" &&

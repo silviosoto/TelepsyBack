@@ -641,7 +641,7 @@ namespace TelePsy.BLL.Services
             // Update associated appointment
             var appointment = (await _unitOfWork.Repository<Appointment>().GetAsync(
                 a => a.Id == payment.AppointmentId,
-                includeProperties: "Patient.Person,Psychologist.Person.User,Therapy,SessionPackage"
+                includeProperties: "Patient.Person.User,Psychologist.Person.User,Therapy,SessionPackage"
             )).FirstOrDefault();
 
             if (appointment != null)
@@ -671,15 +671,23 @@ namespace TelePsy.BLL.Services
 
                 _unitOfWork.Repository<Appointment>().Update(appointment);
 
-                // Send email notifications
+                // Send email notifications independently
                 try
                 {
                     await _emailService.SendAppointmentNotificationAsync(appointment);
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"Error sending psychologist email notification: {ex.Message}");
+                }
+
+                try
+                {
                     await _emailService.SendPaymentConfirmationAsync(appointment);
                 }
                 catch (Exception ex)
                 {
-                    Console.WriteLine($"Error sending email notifications: {ex.Message}");
+                    Console.WriteLine($"Error sending patient payment confirmation: {ex.Message}");
                 }
             }
 
