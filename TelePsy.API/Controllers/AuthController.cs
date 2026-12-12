@@ -46,11 +46,11 @@ namespace TelePsy.API.Controllers
         }
 
         [HttpPost("google-login")]
-        public async Task<IActionResult> GoogleLogin([FromBody] GoogleLoginDto model)
+        public async Task<IActionResult> GoogleLogin([FromBody] GoogleLoginDto model, CancellationToken cancellationToken)
         {
             try
             {
-                var result = await _authService.GoogleLoginAsync(model);
+                var result = await _authService.GoogleLoginAsync(model, cancellationToken);
                 return Ok(result);
             }
             catch (Exception ex)

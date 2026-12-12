@@ -12,6 +12,15 @@ namespace TelePsy.BLL.Validators
             RuleFor(x => x.FirstName).NotEmpty();
             RuleFor(x => x.LastName).NotEmpty();
             RuleFor(x => x.Role).NotEmpty().Must(x => x == "Patient" || x == "Psychologist").WithMessage("Role must be Patient or Psychologist.");
+
+            When(x => x.Role == "Psychologist", () =>
+            {
+                RuleFor(x => x.Rethus)
+                    .Cascade(CascadeMode.Stop)
+                    .NotEmpty().WithMessage("El número de ReTHUS es obligatorio para psicólogos.")
+                    .Matches(@"^\d+$").WithMessage("El ReTHUS debe contener solo dígitos numéricos.")
+                    .MaximumLength(10).WithMessage("El ReTHUS debe tener como máximo 10 dígitos.");
+            });
         }
     }
 
@@ -39,6 +48,16 @@ namespace TelePsy.BLL.Validators
             RuleFor(x => x.Email).NotEmpty().EmailAddress();
             RuleFor(x => x.Token).NotEmpty();
             RuleFor(x => x.NewPassword).NotEmpty().MinimumLength(6);
+        }
+    }
+
+    public class GoogleLoginDtoValidator : AbstractValidator<GoogleLoginDto>
+    {
+        public GoogleLoginDtoValidator()
+        {
+            RuleFor(x => x.IdToken)
+                .NotEmpty()
+                .WithMessage("El token de Google es obligatorio.");
         }
     }
 }

@@ -18,6 +18,9 @@ namespace TelePsy.BLL.Interfaces
         Task UpdatePackageDiscountsAsync(Dictionary<int, decimal> discounts);
         Task<SocialLinksDto> GetSocialLinksAsync(CancellationToken cancellationToken = default);
         Task<SocialLinksDto> UpdateSocialLinksAsync(SocialLinksDto dto, CancellationToken cancellationToken = default);
+        Task<EmailSettingsDto> GetEmailSettingsAsync(CancellationToken cancellationToken = default);
+        Task<EmailSettingsDto> UpdateEmailSettingsAsync(EmailSettingsDto dto, CancellationToken cancellationToken = default);
+        Task SendTestEmailAsync(string recipientEmail, CancellationToken cancellationToken = default);
         Task<(IEnumerable<Patient> Patients, int TotalCount)> GetPatientsAsync(int page, int pageSize, string? searchTerm, DateTime? creationDate);
         Task<(IEnumerable<Psychologist> Psychologists, int TotalCount)> GetPsychologistsAsync(int page, int pageSize, string? searchTerm, bool? isVerified, DateTime? creationDate);
         Task<Psychologist?> GetPsychologistDetailsAsync(int id);

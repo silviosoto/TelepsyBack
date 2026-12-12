@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -5,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using TelePsy.BLL.Interfaces;
 using TelePsy.DAL.Repositories;
+using TelePsy.Domain.Constants;
 using TelePsy.Domain.Entities;
 using TelePsy.Domain.Enums;
 using TelePsy.Domain.DTOs;
@@ -18,14 +20,22 @@ namespace TelePsy.BLL.Services
         private readonly IInvoiceService _invoiceService;
         private readonly IEmailService _emailService;
         private readonly IVideoService _videoService;
+        private readonly IConfiguration? _configuration;
 
-        public AdminService(IUnitOfWork unitOfWork, IAuditService auditService, IInvoiceService invoiceService, IEmailService emailService, IVideoService videoService)
+        public AdminService(
+            IUnitOfWork unitOfWork,
+            IAuditService auditService,
+            IInvoiceService invoiceService,
+            IEmailService emailService,
+            IVideoService videoService,
+            IConfiguration? configuration = null)
         {
             _unitOfWork = unitOfWork;
             _auditService = auditService;
             _invoiceService = invoiceService;
             _emailService = emailService;
             _videoService = videoService;
+            _configuration = configuration;
         }
 
         public async Task<IEnumerable<Psychologist>> GetPendingPsychologistsAsync()
@@ -267,6 +277,101 @@ namespace TelePsy.BLL.Services
             await _auditService.LogAsync("Admin", "Update", "GlobalConfiguration", "SocialLinks", "Social media and WhatsApp support links updated");
 
             return normalized;
+        }
+
+        public async Task<EmailSettingsDto> GetEmailSettingsAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var configs = await _unitOfWork.Repository<GlobalConfiguration>()
+                .GetAsync(c => EmailConfigurationKeys.All.Contains(c.Key));
+
+            var map = configs
+                .GroupBy(c => c.Key)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.LastUpdated).First().Value ?? string.Empty);
+
+            var defaultFromEmail = _configuration?["Resend:FromEmail"] ?? "onboarding@resend.dev";
+            var configuredFromName = map.GetValueOrDefault(EmailConfigurationKeys.FromName, string.Empty).Trim();
+            var configuredFromEmail = map.GetValueOrDefault(EmailConfigurationKeys.FromEmail, string.Empty).Trim();
+
+            return new EmailSettingsDto
+            {
+                FromName = string.IsNullOrWhiteSpace(configuredFromName) ? "Salumia" : configuredFromName,
+                FromEmail = string.IsNullOrWhiteSpace(configuredFromEmail) ? defaultFromEmail : configuredFromEmail,
+                ReplyToEmail = map.GetValueOrDefault(EmailConfigurationKeys.ReplyToEmail, string.Empty).Trim(),
+                SupportEmail = map.GetValueOrDefault(EmailConfigurationKeys.SupportEmail, string.Empty).Trim()
+            };
+        }
+
+        public async Task<EmailSettingsDto> UpdateEmailSettingsAsync(EmailSettingsDto dto, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (dto == null)
+            {
+                throw new ArgumentNullException(nameof(dto));
+            }
+
+            var normalized = new EmailSettingsDto
+            {
+                FromName = string.IsNullOrWhiteSpace(dto.FromName) ? "Salumia" : dto.FromName.Trim(),
+                FromEmail = dto.FromEmail?.Trim() ?? string.Empty,
+                ReplyToEmail = dto.ReplyToEmail?.Trim() ?? string.Empty,
+                SupportEmail = dto.SupportEmail?.Trim() ?? string.Empty
+            };
+
+            var updates = new Dictionary<string, string>
+            {
+                { EmailConfigurationKeys.FromName, normalized.FromName },
+                { EmailConfigurationKeys.FromEmail, normalized.FromEmail },
+                { EmailConfigurationKeys.ReplyToEmail, normalized.ReplyToEmail },
+                { EmailConfigurationKeys.SupportEmail, normalized.SupportEmail }
+            };
+
+            var existingConfigs = (await _unitOfWork.Repository<GlobalConfiguration>()
+                .GetAsync(c => EmailConfigurationKeys.All.Contains(c.Key)))
+                .GroupBy(c => c.Key)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.LastUpdated).First());
+
+            foreach (var kvp in updates)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (!existingConfigs.TryGetValue(kvp.Key, out var config))
+                {
+                    config = new GlobalConfiguration
+                    {
+                        Key = kvp.Key,
+                        Value = kvp.Value,
+                        LastUpdated = DateTime.UtcNow
+                    };
+                    await _unitOfWork.Repository<GlobalConfiguration>().AddAsync(config);
+                }
+                else
+                {
+                    config.Value = kvp.Value;
+                    config.LastUpdated = DateTime.UtcNow;
+                    _unitOfWork.Repository<GlobalConfiguration>().Update(config);
+                }
+            }
+
+            await _unitOfWork.CompleteAsync();
+            await _auditService.LogAsync("Admin", "Update", "GlobalConfiguration", "EmailSettings",
+                $"Email settings updated (FromName={normalized.FromName}, FromEmail={normalized.FromEmail})");
+
+            return normalized;
+        }
+
+        public async Task SendTestEmailAsync(string recipientEmail, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (string.IsNullOrWhiteSpace(recipientEmail))
+            {
+                throw new ArgumentException("El correo destinatario de prueba es obligatorio.", nameof(recipientEmail));
+            }
+
+            await _emailService.SendTestEmailAsync(recipientEmail.Trim(), cancellationToken);
         }
 
         public async Task<(IEnumerable<Patient> Patients, int TotalCount)> GetPatientsAsync(int page, int pageSize, string? searchTerm, DateTime? creationDate)

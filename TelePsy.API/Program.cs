@@ -110,6 +110,7 @@ builder.Services.AddAuthentication(options =>
     });
 
 // Dependency Injection
+builder.Services.AddScoped<IExternalAuthTokenValidator, ExternalAuthTokenValidator>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IEncryptionService, EncryptionService>();
 builder.Services.AddScoped<IAuditService, AuditService>();

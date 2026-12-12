@@ -113,6 +113,54 @@ namespace TelePsy.API.Controllers
             return Ok(updated);
         }
 
+        [HttpGet("email-settings")]
+        public async Task<IActionResult> GetEmailSettings(CancellationToken cancellationToken = default)
+        {
+            var settings = await _adminService.GetEmailSettingsAsync(cancellationToken);
+            return Ok(settings);
+        }
+
+        [HttpPut("email-settings")]
+        public async Task<IActionResult> UpdateEmailSettings([FromBody] EmailSettingsDto dto, CancellationToken cancellationToken = default)
+        {
+            if (dto == null)
+            {
+                return BadRequest(new
+                {
+                    isSuccess = false,
+                    message = "Los datos de configuración de correo son obligatorios.",
+                    errors = new[] { new { code = "InvalidPayload", message = "Los datos de configuración de correo son obligatorios." } }
+                });
+            }
+
+            var updated = await _adminService.UpdateEmailSettingsAsync(dto, cancellationToken);
+            return Ok(updated);
+        }
+
+        [HttpPost("email-settings/test")]
+        public async Task<IActionResult> SendTestEmail([FromBody] TestEmailRequestDto dto, CancellationToken cancellationToken = default)
+        {
+            if (dto == null || string.IsNullOrWhiteSpace(dto.RecipientEmail))
+            {
+                return BadRequest(new
+                {
+                    isSuccess = false,
+                    message = "El correo destinatario es obligatorio.",
+                    errors = new[] { new { code = "InvalidPayload", message = "El correo destinatario es obligatorio." } }
+                });
+            }
+
+            try
+            {
+                await _adminService.SendTestEmailAsync(dto.RecipientEmail, cancellationToken);
+                return Ok(new { message = $"Correo de prueba enviado exitosamente a {dto.RecipientEmail.Trim()}." });
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new { message = $"No se pudo enviar el correo de prueba: {ex.Message}" });
+            }
+        }
+
         [HttpGet("patients")]
         public async Task<IActionResult> GetPatients([FromQuery] int page = 1, [FromQuery] int pageSize = 10, [FromQuery] string? search = null, [FromQuery] System.DateTime? date = null)
         {

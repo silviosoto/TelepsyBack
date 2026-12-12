@@ -22,6 +22,7 @@ namespace TelePsy.Domain.DTOs
         public string? DocumentType { get; set; }
         public string? DocumentNumber { get; set; }
         public string? City { get; set; }
+        public string? State { get; set; }
         public string? Hobbies { get; set; }
     }
 

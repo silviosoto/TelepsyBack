@@ -18,6 +18,8 @@ namespace TelePsy.Domain.DTOs
         public string LastName { get; set; }
 
         public string Role { get; set; } // Patient, Psychologist
+
+        public string? Rethus { get; set; }
     }
 
     public class LoginDto
@@ -33,7 +35,7 @@ namespace TelePsy.Domain.DTOs
     public class GoogleLoginDto
     {
         [Required]
-        public string IdToken { get; set; }
+        public string IdToken { get; set; } = string.Empty;
     }
 
     public class ForgotPasswordDto
@@ -64,5 +66,6 @@ namespace TelePsy.Domain.DTOs
         public string Role { get; set; }
         public string FirstName { get; set; }
         public string LastName { get; set; }
+        public bool RequiresProfileCompletion { get; set; }
     }
 }

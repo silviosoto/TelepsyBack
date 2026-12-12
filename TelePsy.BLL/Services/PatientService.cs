@@ -31,11 +31,12 @@ namespace TelePsy.BLL.Services
             {
                 FirstName = person.FirstName,
                 LastName = person.LastName,
-                DateOfBirth = person.DateOfBirth,
-                Gender = person.Gender,
+                DateOfBirth = person.DateOfBirth.Year > 1900 ? person.DateOfBirth : null,
+                Gender = string.Equals(person.Gender, "No especificado", StringComparison.OrdinalIgnoreCase) ? null : person.Gender,
                 DocumentType = person.DocumentType,
                 DocumentNumber = person.DocumentNumber,
-                City = person.City,
+                City = string.Equals(person.City, "Sin ciudad", StringComparison.OrdinalIgnoreCase) ? null : person.City,
+                State = string.Equals(person.State, "Sin departamento", StringComparison.OrdinalIgnoreCase) ? null : person.State,
                 Hobbies = patient?.Interests
             };
         }
@@ -49,23 +50,36 @@ namespace TelePsy.BLL.Services
                 throw new Exception("Patient not found.");
             }
 
-            person.FirstName = dto.FirstName ?? string.Empty;
-            person.LastName = dto.LastName ?? string.Empty;
+            if (!string.IsNullOrWhiteSpace(dto.FirstName))
+            {
+                person.FirstName = dto.FirstName.Trim();
+            }
+            if (dto.LastName != null)
+            {
+                person.LastName = dto.LastName.Trim();
+            }
             if (dto.DateOfBirth.HasValue) 
             {
                 person.DateOfBirth = dto.DateOfBirth.Value;
             }
-            person.Gender = dto.Gender ?? string.Empty;
-            person.DocumentType = dto.DocumentType;
-            person.DocumentNumber = dto.DocumentNumber;
-            person.City = dto.City ?? string.Empty;
+            person.Gender = string.IsNullOrWhiteSpace(dto.Gender) ? person.Gender : dto.Gender.Trim();
+            person.DocumentType = string.IsNullOrWhiteSpace(dto.DocumentType) ? person.DocumentType : dto.DocumentType.Trim();
+            person.DocumentNumber = string.IsNullOrWhiteSpace(dto.DocumentNumber) ? person.DocumentNumber : dto.DocumentNumber.Trim();
+            if (!string.IsNullOrWhiteSpace(dto.City))
+            {
+                person.City = dto.City.Trim();
+            }
+            if (!string.IsNullOrWhiteSpace(dto.State))
+            {
+                person.State = dto.State.Trim();
+            }
 
             _unitOfWork.Repository<Person>().Update(person);
 
             var patient = (await _unitOfWork.Repository<Patient>().GetAsync(p => p.PersonId == person.Id)).FirstOrDefault();
-            if (patient != null)
+            if (patient != null && dto.Hobbies != null)
             {
-                patient.Interests = dto.Hobbies ?? string.Empty;
+                patient.Interests = dto.Hobbies;
                 _unitOfWork.Repository<Patient>().Update(patient);
             }
 

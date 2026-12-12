@@ -1,4 +1,3 @@
-using Google.Apis.Auth;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
@@ -9,6 +8,7 @@ using System.Linq;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using TelePsy.BLL.Interfaces;
 using TelePsy.Domain.DTOs;
@@ -24,10 +24,12 @@ namespace TelePsy.BLL.Services
         private readonly TelePsy.DAL.Repositories.IUnitOfWork _unitOfWork;
         private readonly IFileStorageService _fileStorageService;
         private readonly IEmailService _emailService;
+        private readonly IExternalAuthTokenValidator _externalAuthTokenValidator;
 
         public AuthService(UserManager<User> userManager, RoleManager<IdentityRole> roleManager,
             IConfiguration configuration, TelePsy.DAL.Repositories.IUnitOfWork unitOfWork, 
-            IFileStorageService fileStorageService, IEmailService emailService)
+            IFileStorageService fileStorageService, IEmailService emailService,
+            IExternalAuthTokenValidator externalAuthTokenValidator)
         {
             _userManager = userManager;
             _roleManager = roleManager;
@@ -35,10 +37,19 @@ namespace TelePsy.BLL.Services
             _unitOfWork = unitOfWork;
             _fileStorageService = fileStorageService;
             _emailService = emailService;
+            _externalAuthTokenValidator = externalAuthTokenValidator;
         }
 
         public async Task<AuthResponseDto> RegisterAsync(RegisterDto model, Microsoft.AspNetCore.Http.IFormFile? cvFile = null)
         {
+            string? sanitizedRethus = null;
+            if (model.Role == "Psychologist")
+            {
+                sanitizedRethus = model.Rethus?.Trim();
+                if (string.IsNullOrEmpty(sanitizedRethus) || sanitizedRethus.Length > 10 || !sanitizedRethus.All(char.IsDigit))
+                    throw new Exception("El número de ReTHUS es obligatorio para psicólogos y debe tener máximo 10 dígitos numéricos.");
+            }
+
             var userExists = await _userManager.FindByEmailAsync(model.Email);
             if (userExists != null)
                 throw new Exception("User already exists!");
@@ -107,7 +118,7 @@ namespace TelePsy.BLL.Services
                         {
                             PersonId = person.Id,
                             IsActive = true,
-                            LicenseNumber = "Pendiente",
+                            LicenseNumber = sanitizedRethus!,
                             Specialization = "Pendiente",
                             University = "Pendiente",
                             Bio = "",
@@ -157,69 +168,184 @@ namespace TelePsy.BLL.Services
             throw new Exception("Invalid credentials");
         }
 
-        public async Task<AuthResponseDto> GoogleLoginAsync(GoogleLoginDto model)
+        public async Task<AuthResponseDto> GoogleLoginAsync(GoogleLoginDto model, CancellationToken cancellationToken = default)
         {
-            var settings = new GoogleJsonWebSignature.ValidationSettings()
+            var payload = await _externalAuthTokenValidator.ValidateGoogleTokenAsync(model.IdToken, cancellationToken);
+            return await AuthenticateExternalUserAsync(payload, payload.FirstName, payload.LastName, cancellationToken);
+        }
+
+        private async Task<AuthResponseDto> AuthenticateExternalUserAsync(
+            ExternalAuthPayload payload,
+            string? providedFirstName,
+            string? providedLastName,
+            CancellationToken cancellationToken)
+        {
+            var loginInfo = new UserLoginInfo(payload.Provider, payload.ProviderUserId, payload.Provider);
+
+            var user = await _userManager.FindByLoginAsync(payload.Provider, payload.ProviderUserId);
+
+            if (user == null && !string.IsNullOrWhiteSpace(payload.Email))
             {
-                Audience = new List<string>() { _configuration["Authentication:Google:ClientId"] }
-            };
+                user = await _userManager.FindByEmailAsync(payload.Email);
+                if (user != null)
+                {
+                    if (!payload.EmailVerified)
+                        throw new Exception($"La cuenta de {payload.Provider} debe tener un correo verificado para vincularla.");
 
-            var payload = await GoogleJsonWebSignature.ValidateAsync(model.IdToken, settings);
+                    var linkResult = await _userManager.AddLoginAsync(user, loginInfo);
+                    if (!linkResult.Succeeded)
+                    {
+                        var linkErrors = string.Join(", ", linkResult.Errors.Select(e => e.Description));
+                        throw new Exception($"No fue posible vincular el acceso con {payload.Provider}: {linkErrors}");
+                    }
+                }
+            }
 
-            var user = await _userManager.FindByEmailAsync(payload.Email);
             if (user == null)
             {
-                // Auto-register
-                user = new User()
+                if (string.IsNullOrWhiteSpace(payload.Email))
+                    throw new Exception($"No se pudo obtener el correo electrónico desde {payload.Provider}.");
+
+                var firstName = ResolveExternalFirstName(providedFirstName, payload.Email);
+                var lastName = NormalizeNamePart(providedLastName, 100);
+
+                var strategy = _unitOfWork.CreateExecutionStrategy();
+                user = await strategy.ExecuteAsync(async () =>
                 {
-                    Email = payload.Email,
-                    SecurityStamp = Guid.NewGuid().ToString(),
-                    UserName = payload.Email
-                };
+                    await _unitOfWork.BeginTransactionAsync();
 
-                var result = await _userManager.CreateAsync(user);
-                if (!result.Succeeded)
-                    throw new Exception("Google registration failed");
+                    try
+                    {
+                        var newUser = new User
+                        {
+                            Email = payload.Email,
+                            UserName = payload.Email,
+                            EmailConfirmed = payload.EmailVerified,
+                            SecurityStamp = Guid.NewGuid().ToString()
+                        };
 
-                // Create Person
-                var person = new Person
-                {
-                    FirstName = payload.GivenName,
-                    LastName = payload.FamilyName,
-                    UserId = user.Id,
-                    IsActive = true
-                };
-                await _unitOfWork.Repository<Person>().AddAsync(person);
-                await _unitOfWork.CompleteAsync();
+                        var createResult = await _userManager.CreateAsync(newUser);
+                        if (!createResult.Succeeded)
+                        {
+                            var errors = string.Join(", ", createResult.Errors.Select(e => e.Description));
+                            throw new Exception($"Error al registrar cuenta con {payload.Provider}: {errors}");
+                        }
 
-                // Default role? Or ask user to select role after google login?
-                // For MVP, default to Patient
-                if (!await _roleManager.RoleExistsAsync("Patient"))
-                    await _roleManager.CreateAsync(new IdentityRole("Patient"));
-                await _userManager.AddToRoleAsync(user, "Patient");
+                        var addLoginResult = await _userManager.AddLoginAsync(newUser, loginInfo);
+                        if (!addLoginResult.Succeeded)
+                        {
+                            var errors = string.Join(", ", addLoginResult.Errors.Select(e => e.Description));
+                            throw new Exception($"Error al vincular cuenta con {payload.Provider}: {errors}");
+                        }
 
-                var patient = new Patient { PersonId = person.Id, IsActive = true };
-                await _unitOfWork.Repository<Patient>().AddAsync(patient);
-                await _unitOfWork.CompleteAsync();
+                        var person = new Person
+                        {
+                            FirstName = firstName,
+                            LastName = lastName,
+                            UserId = newUser.Id,
+                            IsActive = true,
+                            Gender = "No especificado",
+                            PhoneNumber = "Sin número",
+                            Address = "Sin dirección",
+                            City = "Sin ciudad",
+                            State = "Sin departamento",
+                            Country = "Colombia"
+                        };
+
+                        await _unitOfWork.Repository<Person>().AddAsync(person);
+                        await _unitOfWork.CompleteAsync();
+
+                        if (!await _roleManager.RoleExistsAsync("Patient"))
+                            await _roleManager.CreateAsync(new IdentityRole("Patient"));
+
+                        var roleResult = await _userManager.AddToRoleAsync(newUser, "Patient");
+                        if (!roleResult.Succeeded)
+                        {
+                            var errors = string.Join(", ", roleResult.Errors.Select(e => e.Description));
+                            throw new Exception($"Error al asignar rol de paciente: {errors}");
+                        }
+
+                        var patient = new Patient
+                        {
+                            PersonId = person.Id,
+                            IsActive = true,
+                            Occupation = "No especificada",
+                            EmergencyContact = "No especificado",
+                            PreferredGender = "No especificado",
+                            Interests = ""
+                        };
+
+                        await _unitOfWork.Repository<Patient>().AddAsync(patient);
+                        await _unitOfWork.CompleteAsync();
+                        await _unitOfWork.CommitTransactionAsync();
+
+                        return newUser;
+                    }
+                    catch (Exception)
+                    {
+                        await _unitOfWork.RollbackTransactionAsync();
+                        throw;
+                    }
+                });
 
                 try
                 {
-                    await _emailService.SendWelcomeEmailAsync(user, payload.GivenName);
+                    await _emailService.SendWelcomeEmailAsync(user, firstName);
                 }
                 catch (Exception ex)
                 {
-                    // Log error but don't fail registration
                     Console.WriteLine($"Error sending welcome email: {ex.Message}");
                 }
             }
 
-            return await GenerateJwtToken(user);
+            cancellationToken.ThrowIfCancellationRequested();
+            return await GenerateJwtToken(user, checkProfileCompletion: true);
         }
 
-        private async Task<AuthResponseDto> GenerateJwtToken(User user)
+        private static bool IsBasicPatientProfileIncomplete(Person? person)
+        {
+            if (person == null)
+                return true;
+
+            var missingDateOfBirth = person.DateOfBirth.Year <= 1900;
+            var missingCity = string.IsNullOrWhiteSpace(person.City)
+                || string.Equals(person.City.Trim(), "Sin ciudad", StringComparison.OrdinalIgnoreCase);
+            var missingDocumentType = string.IsNullOrWhiteSpace(person.DocumentType);
+            var missingDocumentNumber = string.IsNullOrWhiteSpace(person.DocumentNumber);
+            var missingGender = string.IsNullOrWhiteSpace(person.Gender)
+                || string.Equals(person.Gender.Trim(), "No especificado", StringComparison.OrdinalIgnoreCase);
+
+            return missingDateOfBirth || missingCity || missingDocumentType || missingDocumentNumber || missingGender;
+        }
+
+        private static string ResolveExternalFirstName(string? providedFirstName, string email)
+        {
+            var normalized = NormalizeNamePart(providedFirstName, 100);
+            if (!string.IsNullOrWhiteSpace(normalized))
+                return normalized;
+
+            var localPart = email.Split('@')[0].Trim();
+            var fallback = NormalizeNamePart(localPart, 100);
+            return string.IsNullOrWhiteSpace(fallback) ? "Paciente" : fallback;
+        }
+
+        private static string NormalizeNamePart(string? value, int maxLength)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return string.Empty;
+
+            var trimmed = value.Trim();
+            return trimmed.Length <= maxLength ? trimmed : trimmed.Substring(0, maxLength);
+        }
+
+        private async Task<AuthResponseDto> GenerateJwtToken(User user, bool checkProfileCompletion = false)
         {
             var userRoles = await _userManager.GetRolesAsync(user);
             var person = (await _unitOfWork.Repository<Person>().FindAsync(p => p.UserId == user.Id)).FirstOrDefault();
+            var primaryRole = userRoles.Count > 0 ? userRoles[0] : null;
+            var requiresProfileCompletion = checkProfileCompletion
+                && string.Equals(primaryRole, "Patient", StringComparison.OrdinalIgnoreCase)
+                && IsBasicPatientProfileIncomplete(person);
 
             var authClaims = new List<Claim>
             {
@@ -250,9 +376,10 @@ namespace TelePsy.BLL.Services
                 Token = new JwtSecurityTokenHandler().WriteToken(token),
                 UserId = user.Id,
                 Email = user.Email,
-                Role = userRoles.Count > 0 ? userRoles[0] : null,
+                Role = primaryRole,
                 FirstName = person?.FirstName ?? "",
-                LastName = person?.LastName ?? ""
+                LastName = person?.LastName ?? "",
+                RequiresProfileCompletion = requiresProfileCompletion
             };
         }
 
