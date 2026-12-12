@@ -27,7 +27,7 @@ namespace TelePsy.Tests.Services
         private readonly Mock<IEmailService> _emailServiceMock = new();
         private readonly Mock<IVideoService> _videoServiceMock = new();
 
-        private AdminService CreateAdminService(string fallbackFromEmail = "no-reply@salumia.com.co")
+        private AdminService CreateAdminService(string fallbackFromEmail = "no-reply@salumiaapp.com")
         {
             var config = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?>
@@ -57,11 +57,11 @@ namespace TelePsy.Tests.Services
 
             _unitOfWorkMock.Setup(u => u.Repository<GlobalConfiguration>()).Returns(configRepoMock.Object);
 
-            var service = CreateAdminService("fallback@salumia.com.co");
+            var service = CreateAdminService("fallback@salumiaapp.com");
             var result = await service.GetEmailSettingsAsync(CancellationToken.None);
 
             result.FromName.Should().Be("Salumia");
-            result.FromEmail.Should().Be("fallback@salumia.com.co");
+            result.FromEmail.Should().Be("fallback@salumiaapp.com");
             result.ReplyToEmail.Should().BeEmpty();
             result.SupportEmail.Should().BeEmpty();
         }
@@ -73,7 +73,7 @@ namespace TelePsy.Tests.Services
             {
                 Id = 1,
                 Key = EmailConfigurationKeys.FromEmail,
-                Value = "old@salumia.com.co"
+                Value = "old@salumiaapp.com"
             };
             var added = new List<GlobalConfiguration>();
 
@@ -93,17 +93,17 @@ namespace TelePsy.Tests.Services
             var updated = await service.UpdateEmailSettingsAsync(new EmailSettingsDto
             {
                 FromName = "  Salumia Bienestar  ",
-                FromEmail = "  notificaciones@salumia.com.co  ",
-                ReplyToEmail = "soporte@salumia.com.co",
-                SupportEmail = "ayuda@salumia.com.co"
+                FromEmail = "  notificaciones@salumiaapp.com  ",
+                ReplyToEmail = "soporte@salumiaapp.com",
+                SupportEmail = "ayuda@salumiaapp.com"
             }, CancellationToken.None);
 
             updated.FromName.Should().Be("Salumia Bienestar");
-            updated.FromEmail.Should().Be("notificaciones@salumia.com.co");
-            updated.ReplyToEmail.Should().Be("soporte@salumia.com.co");
-            updated.SupportEmail.Should().Be("ayuda@salumia.com.co");
+            updated.FromEmail.Should().Be("notificaciones@salumiaapp.com");
+            updated.ReplyToEmail.Should().Be("soporte@salumiaapp.com");
+            updated.SupportEmail.Should().Be("ayuda@salumiaapp.com");
 
-            existing.Value.Should().Be("notificaciones@salumia.com.co");
+            existing.Value.Should().Be("notificaciones@salumiaapp.com");
             configRepoMock.Verify(r => r.Update(existing), Times.Once);
             added.Should().HaveCount(3);
             _unitOfWorkMock.Verify(u => u.CompleteAsync(), Times.Once);
@@ -119,19 +119,19 @@ namespace TelePsy.Tests.Services
             var result = validator.Validate(new EmailSettingsDto
             {
                 FromName = "Salumia",
-                FromEmail = "notificaciones@salumia.com.co",
-                ReplyToEmail = "soporte@salumia.com.co",
-                SupportEmail = "soporte@salumia.com.co"
+                FromEmail = "notificaciones@salumiaapp.com",
+                ReplyToEmail = "soporte@salumiaapp.com",
+                SupportEmail = "soporte@salumiaapp.com"
             });
 
             result.IsValid.Should().BeTrue();
         }
 
         [Theory]
-        [InlineData("Salumia\r\nBcc:evil@x.com", "notificaciones@salumia.com.co")]
-        [InlineData("Salumia <fake>", "notificaciones@salumia.com.co")]
+        [InlineData("Salumia\r\nBcc:evil@x.com", "notificaciones@salumiaapp.com")]
+        [InlineData("Salumia <fake>", "notificaciones@salumiaapp.com")]
         [InlineData("Salumia", "correo-invalido")]
-        [InlineData("", "notificaciones@salumia.com.co")]
+        [InlineData("", "notificaciones@salumiaapp.com")]
         public void EmailSettingsValidator_InvalidPayload_Fails(string fromName, string fromEmail)
         {
             var validator = new EmailSettingsDtoValidator();
@@ -150,9 +150,9 @@ namespace TelePsy.Tests.Services
             var dbConfigs = new List<GlobalConfiguration>
             {
                 new() { Key = EmailConfigurationKeys.FromName, Value = "Salumia Oficial", LastUpdated = DateTime.UtcNow },
-                new() { Key = EmailConfigurationKeys.FromEmail, Value = "hola@salumia.com.co", LastUpdated = DateTime.UtcNow },
-                new() { Key = EmailConfigurationKeys.ReplyToEmail, Value = "soporte@salumia.com.co", LastUpdated = DateTime.UtcNow },
-                new() { Key = EmailConfigurationKeys.SupportEmail, Value = "ayuda@salumia.com.co", LastUpdated = DateTime.UtcNow },
+                new() { Key = EmailConfigurationKeys.FromEmail, Value = "hola@salumiaapp.com", LastUpdated = DateTime.UtcNow },
+                new() { Key = EmailConfigurationKeys.ReplyToEmail, Value = "soporte@salumiaapp.com", LastUpdated = DateTime.UtcNow },
+                new() { Key = EmailConfigurationKeys.SupportEmail, Value = "ayuda@salumiaapp.com", LastUpdated = DateTime.UtcNow },
                 new() { Key = "Social_WhatsAppUrl", Value = "https://wa.me/573001234567", LastUpdated = DateTime.UtcNow }
             };
 
@@ -177,7 +177,7 @@ namespace TelePsy.Tests.Services
                 .AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["Resend:FromEmail"] = "fallback@example.com",
-                    ["FrontendUrl"] = "https://salumia.com.co"
+                    ["FrontendUrl"] = "https://salumiaapp.com"
                 })
                 .Build();
 
@@ -185,21 +185,21 @@ namespace TelePsy.Tests.Services
             var user = new User { Email = "paciente@ejemplo.com" };
 
             await emailService.SendWelcomeEmailAsync(user, "Camila");
-            await emailService.SendPasswordResetEmailAsync(user, "https://salumia.com.co/reset-password?token=abc");
-            await emailService.SendTestEmailAsync("admin@salumia.com.co", CancellationToken.None);
+            await emailService.SendPasswordResetEmailAsync(user, "https://salumiaapp.com/reset-password?token=abc");
+            await emailService.SendTestEmailAsync("admin@salumiaapp.com", CancellationToken.None);
 
             sentMessages.Should().HaveCount(3);
             foreach (var msg in sentMessages)
             {
                 msg.From.DisplayName.Should().Be("Salumia Oficial");
-                msg.From.Email.Should().Be("hola@salumia.com.co");
+                msg.From.Email.Should().Be("hola@salumiaapp.com");
                 msg.ReplyTo.Should().NotBeNull();
-                msg.ReplyTo!.Should().Contain("soporte@salumia.com.co");
+                msg.ReplyTo!.Should().Contain("soporte@salumiaapp.com");
                 msg.Subject.Should().Contain("Salumia");
                 msg.Subject.Should().NotContainEquivalentOf("TelePsy");
                 msg.HtmlBody.Should().Contain("Salumia");
                 msg.HtmlBody.Should().NotContainEquivalentOf("TelePsy");
-                msg.HtmlBody.Should().Contain("ayuda@salumia.com.co");
+                msg.HtmlBody.Should().Contain("ayuda@salumiaapp.com");
                 msg.HtmlBody.Should().Contain("https://wa.me/573001234567");
             }
         }

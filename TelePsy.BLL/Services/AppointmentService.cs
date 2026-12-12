@@ -311,6 +311,22 @@ namespace TelePsy.BLL.Services
             {
                 appointment.Status = AppointmentStatus.Pending;
             }
+
+            if (appointment.Status == AppointmentStatus.Confirmed && _videoService.IsMeetingLink(appointment.VideoLink))
+            {
+                try
+                {
+                    var refreshedLink = await _videoService.EnsureRoomReadyAsync(appointment);
+                    if (!string.IsNullOrWhiteSpace(refreshedLink))
+                    {
+                        appointment.VideoLink = refreshedLink;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"Error refreshing Daily room expiration on reschedule: {ex.Message}");
+                }
+            }
             
             _unitOfWork.Repository<Appointment>().Update(appointment);
             await _unitOfWork.CompleteAsync();
@@ -698,14 +714,11 @@ namespace TelePsy.BLL.Services
             if (!isOwner && !isPatient)
                 throw new UnauthorizedAccessException("No tienes permiso para unirte a esta cita.");
 
-            if (!_videoService.IsMeetingLink(appointment.VideoLink))
-            {
-                appointment.VideoLink = await _videoService.GenerateMeetingLinkAsync(appointment);
-                if (string.IsNullOrWhiteSpace(appointment.VideoLink))
-                    throw new InvalidOperationException("No se pudo generar el enlace de la videollamada.");
-            }
+            var readyRoomUrl = await _videoService.EnsureRoomReadyAsync(appointment);
+            if (string.IsNullOrWhiteSpace(readyRoomUrl))
+                throw new InvalidOperationException("No se pudo generar el enlace de la videollamada.");
 
-            await _videoService.EnsureWaitingRoomEnabledAsync(appointment.VideoLink);
+            appointment.VideoLink = readyRoomUrl;
 
             var participantDisplayName = isOwner
                 ? $"{appointment.Psychologist!.Person!.FirstName} {appointment.Psychologist.Person.LastName}"

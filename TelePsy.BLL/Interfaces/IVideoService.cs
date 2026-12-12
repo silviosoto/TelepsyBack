@@ -7,6 +7,7 @@ namespace TelePsy.BLL.Interfaces
     {
         Task<string> GenerateMeetingLinkAsync(Appointment appointment);
         Task EnsureWaitingRoomEnabledAsync(string roomUrl);
+        Task<string> EnsureRoomReadyAsync(Appointment appointment);
         Task<string> GenerateMeetingTokenAsync(
             string roomUrl,
             string userName,

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
@@ -27,6 +28,8 @@ namespace TelePsy.BLL.Services
 
         public async Task<string> GenerateMeetingLinkAsync(Appointment appointment)
         {
+            var roomExpiration = CalculateRoomExpiration(appointment);
+
             var room = await PostAsync<DailyRoomResponse>(
                 "rooms",
                 new DailyRoomRequest
@@ -35,7 +38,8 @@ namespace TelePsy.BLL.Services
                     Privacy = "private",
                     Properties = new DailyRoomProperties
                     {
-                        EnableKnocking = true
+                        EnableKnocking = true,
+                        ExpiresAt = roomExpiration.ToUnixTimeSeconds()
                     }
                 });
 
@@ -44,8 +48,31 @@ namespace TelePsy.BLL.Services
                 throw new InvalidOperationException("Daily no devolvió la URL de la sala.");
             }
 
-            _logger.LogInformation("Created Daily room for appointment {AppointmentId}", appointment.Id);
+            _logger.LogInformation(
+                "Created Daily room for appointment {AppointmentId} expiring at {ExpiresAtUtc}",
+                appointment.Id,
+                roomExpiration);
             return room.Url;
+        }
+
+        private static DateTimeOffset CalculateRoomExpiration(Appointment appointment)
+        {
+            var minimumExpiration = DateTimeOffset.UtcNow.AddHours(24);
+            if (appointment.ScheduledTime == default)
+            {
+                return minimumExpiration;
+            }
+
+            var scheduledUtc = appointment.ScheduledTime.Kind == DateTimeKind.Unspecified
+                ? DateTime.SpecifyKind(appointment.ScheduledTime, DateTimeKind.Utc)
+                : appointment.ScheduledTime.ToUniversalTime();
+
+            var durationMinutes = appointment.DurationMinutes > 0 ? appointment.DurationMinutes : 60;
+            var scheduledExpiration = new DateTimeOffset(scheduledUtc, TimeSpan.Zero)
+                .AddMinutes(durationMinutes)
+                .AddHours(24);
+
+            return scheduledExpiration > minimumExpiration ? scheduledExpiration : minimumExpiration;
         }
 
         public async Task EnsureWaitingRoomEnabledAsync(string roomUrl)
@@ -60,6 +87,41 @@ namespace TelePsy.BLL.Services
                         EnableKnocking = true
                     }
                 });
+        }
+
+        public async Task<string> EnsureRoomReadyAsync(Appointment appointment)
+        {
+            if (!IsMeetingLink(appointment.VideoLink))
+            {
+                return await GenerateMeetingLinkAsync(appointment);
+            }
+
+            var roomName = GetRoomName(appointment.VideoLink);
+            var roomExpiration = CalculateRoomExpiration(appointment);
+
+            var updatedRoom = await TryPostAsync<DailyRoomResponse>(
+                $"rooms/{Uri.EscapeDataString(roomName)}",
+                new DailyRoomUpdateRequest
+                {
+                    Properties = new DailyRoomProperties
+                    {
+                        EnableKnocking = true,
+                        ExpiresAt = roomExpiration.ToUnixTimeSeconds()
+                    }
+                });
+
+            if (updatedRoom.IsNotFound)
+            {
+                _logger.LogWarning(
+                    "Daily room {RoomName} for appointment {AppointmentId} was not found (likely expired). Recreating room.",
+                    roomName,
+                    appointment.Id);
+                return await GenerateMeetingLinkAsync(appointment);
+            }
+
+            return !string.IsNullOrWhiteSpace(updatedRoom.Value?.Url)
+                ? updatedRoom.Value.Url
+                : appointment.VideoLink;
         }
 
         public async Task<string> GenerateMeetingTokenAsync(
@@ -116,6 +178,15 @@ namespace TelePsy.BLL.Services
 
         private async Task<TResponse> PostAsync<TResponse>(string endpoint, object payload)
         {
+            var response = await TryPostAsync<TResponse>(endpoint, payload, allowNotFound: false);
+            return response.Value!;
+        }
+
+        private async Task<(bool IsNotFound, TResponse? Value)> TryPostAsync<TResponse>(
+            string endpoint,
+            object payload,
+            bool allowNotFound = true)
+        {
             if (string.IsNullOrWhiteSpace(_dailySettings.ApiKey))
             {
                 throw new InvalidOperationException(
@@ -127,6 +198,11 @@ namespace TelePsy.BLL.Services
             request.Content = JsonContent.Create(payload);
 
             using var response = await _httpClient.SendAsync(request);
+            if (allowNotFound && response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return (true, default);
+            }
+
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogError(
@@ -139,7 +215,12 @@ namespace TelePsy.BLL.Services
             }
 
             var result = await response.Content.ReadFromJsonAsync<TResponse>();
-            return result ?? throw new InvalidOperationException($"Daily devolvió una respuesta vacía para {endpoint}.");
+            if (result == null)
+            {
+                throw new InvalidOperationException($"Daily devolvió una respuesta vacía para {endpoint}.");
+            }
+
+            return (false, result);
         }
 
         private sealed class DailyRoomRequest
@@ -164,6 +245,10 @@ namespace TelePsy.BLL.Services
         {
             [JsonPropertyName("enable_knocking")]
             public bool EnableKnocking { get; init; }
+
+            [JsonPropertyName("exp")]
+            [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            public long? ExpiresAt { get; init; }
         }
 
         private sealed class DailyRoomResponse

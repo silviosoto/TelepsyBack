@@ -1,9 +1,11 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using System.Text;
+using TelePsy.API.HealthChecks;
 using TelePsy.BLL.Interfaces;
 using TelePsy.BLL.Services;
 using TelePsy.DAL.Context;
@@ -22,16 +24,54 @@ builder.Services.AddControllers()
         options.JsonSerializerOptions.ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles;
     });
 
-// CORS Configuration
+// Forwarded Headers (Azure App Service / Container Apps / Cloudflare reverse proxy)
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
+// CORS Configuration (strict allowlist per environment)
+var allowedOrigins = builder.Configuration
+    .GetSection("Cors:AllowedOrigins")
+    .Get<string[]>()?
+    .Select(origin => origin.Trim().TrimEnd('/'))
+    .Where(origin => !string.IsNullOrWhiteSpace(origin))
+    .ToHashSet(StringComparer.OrdinalIgnoreCase)
+    ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+var frontendUrl = builder.Configuration["FrontendUrl"]?.Trim().TrimEnd('/');
+if (Uri.TryCreate(frontendUrl, UriKind.Absolute, out var frontendUri))
+{
+    allowedOrigins.Add(frontendUri.GetLeftPart(UriPartial.Authority));
+}
+
+if (builder.Environment.IsDevelopment())
+{
+    allowedOrigins.Add("http://localhost:3000");
+    allowedOrigins.Add("http://127.0.0.1:3000");
+}
+else if (allowedOrigins.Count == 0)
+{
+    allowedOrigins.Add("https://salumiaapp.com");
+    allowedOrigins.Add("https://www.salumiaapp.com");
+}
+
+const string CorsPolicyName = "ConfiguredOrigins";
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("AllowAll", policy =>
+    options.AddPolicy(CorsPolicyName, policy =>
     {
-        policy.AllowAnyOrigin()
+        policy.WithOrigins(allowedOrigins.ToArray())
               .AllowAnyMethod()
               .AllowAnyHeader();
     });
 });
+
+// Health Checks
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseHealthCheck>("database");
 
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 builder.Services.AddEndpointsApiExplorer();
@@ -87,6 +127,12 @@ builder.Services.Configure<TelePsy.BLL.Configuration.DailySettings>(
     builder.Configuration.GetSection("Daily"));
 
 // Authentication
+var jwtKey = builder.Configuration["Jwt:Key"];
+if (string.IsNullOrWhiteSpace(jwtKey))
+{
+    throw new InvalidOperationException("Jwt:Key is not configured. Set it via User Secrets, environment variables, or Azure Key Vault.");
+}
+
 builder.Services.AddAuthentication(options =>
     {
         options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -96,7 +142,7 @@ builder.Services.AddAuthentication(options =>
     .AddJwtBearer(options =>
     {
         options.SaveToken = true;
-        options.RequireHttpsMetadata = false;
+        options.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
         options.TokenValidationParameters = new TokenValidationParameters()
         {
             ValidateIssuer = true,
@@ -105,7 +151,7 @@ builder.Services.AddAuthentication(options =>
             ClockSkew = TimeSpan.Zero,
             ValidAudience = builder.Configuration["Jwt:Audience"],
             ValidIssuer = builder.Configuration["Jwt:Issuer"],
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"]))
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey))
         };
     });
 
@@ -154,6 +200,8 @@ else
 
 var app = builder.Build();
 
+app.UseForwardedHeaders();
+
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
@@ -174,13 +222,17 @@ else
     app.UseHsts();
 }
 
-// Seed Database
+// Seed Database (roles & catalogs always; demo users only in Development)
 using (var scope = app.Services.CreateScope())
 {
     var services = scope.ServiceProvider;
     try
     {
-        await DbSeeder.SeedAsync(services);
+        await DbSeeder.SeedAsync(
+            services,
+            seedDemoUsers: app.Environment.IsDevelopment(),
+            bootstrapAdminEmail: app.Configuration["Seed:AdminEmail"],
+            bootstrapAdminPassword: app.Configuration["Seed:AdminPassword"]);
     }
     catch (Exception ex)
     {
@@ -192,11 +244,13 @@ using (var scope = app.Services.CreateScope())
 app.UseStaticFiles();
 app.UseHttpsRedirection();
 
-app.UseCors("AllowAll");
+app.UseCors(CorsPolicyName);
 
 app.UseAuthentication();
 app.UseAuthorization();
 
+app.MapHealthChecks("/health").AllowAnonymous();
+app.MapGet("/health/live", () => Results.Ok(new { status = "Healthy" })).AllowAnonymous();
 app.MapControllers();
 
 app.Run();
