@@ -1,11 +1,17 @@
 using System.Threading.Tasks;
-using TelePsy.Domain.Entities;
+using TelePsy.Domain.DTOs;
 
 namespace TelePsy.BLL.Interfaces
 {
     public interface IPaymentService
     {
-        Task<string> CreatePaymentRequestAsync(int invoiceId);
+        Task<WompiCheckoutData> CreatePaymentRequestAsync(int invoiceId, string userId);
+        Task<bool> ProcessWompiEventAsync(WompiEventRequest request, string? eventChecksumHeader);
+        Task<PaymentStatusDto?> GetPaymentStatusAsync(string reference, string userId);
+    }
+
+    public interface ILegacyPayUPaymentService
+    {
         Task<bool> ProcessPaymentConfirmationAsync(PayUConfirmationData confirmationData);
     }
 

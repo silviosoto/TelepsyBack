@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using TelePsy.BLL.Interfaces;
 using TelePsy.DAL.Repositories;
@@ -10,109 +9,21 @@ using System.Globalization;
 
 namespace TelePsy.BLL.Services
 {
-    public class PayUService : IPaymentService
+    public class PayUService : ILegacyPayUPaymentService
     {
         private readonly IUnitOfWork _unitOfWork;
-        private readonly IConfiguration _configuration;
         private readonly IEmailService _emailService;
         private readonly IVideoService _videoService;
         private readonly string _merchantId;
         private readonly string _apiKey;
-        private readonly string _accountId;
-        private readonly string _checkoutUrl;
-        private readonly string _responseUrl;
-        private readonly string _confirmationUrl;
 
         public PayUService(IUnitOfWork unitOfWork, IConfiguration configuration, IEmailService emailService, IVideoService videoService)
         {
             _unitOfWork = unitOfWork;
-            _configuration = configuration;
             _emailService = emailService;
             _videoService = videoService;
-            _merchantId = _configuration["PayU:MerchantId"] ?? string.Empty;
-            _apiKey = _configuration["PayU:ApiKey"] ?? string.Empty;
-            _accountId = _configuration["PayU:AccountId"] ?? string.Empty;
-            _checkoutUrl = _configuration["PayU:CheckoutUrl"] ??
-                           "https://sandbox.checkout.payulatam.com/ppp-web-gateway-payu/";
-            _responseUrl = _configuration["PayU:ResponseUrl"] ?? string.Empty;
-            _confirmationUrl = _configuration["PayU:ConfirmationUrl"] ?? string.Empty;
-        }
-
-        public async Task<string> CreatePaymentRequestAsync(int invoiceId)
-        {
-            var invoice = (await _unitOfWork.Repository<Invoice>().GetAsync(
-                i => i.Id == invoiceId,
-                includeProperties: "Patient.Person.User,Details"
-            )).FirstOrDefault();
-
-            if (invoice == null) throw new Exception("Invoice not found");
-
-            var appointmentId = invoice.Details.FirstOrDefault()?.AppointmentId ?? 0;
-            if (appointmentId == 0) throw new Exception("No appointment associated with this invoice.");
-
-            string referenceCode = $"INV-{invoice.Id}-{DateTime.UtcNow.Ticks % 1000000}"; // Shorter but unique enough
-            string currency = "COP";
-            decimal amount = invoice.TotalAmount;
-
-            string signature = GenerateRequestSignature(referenceCode, amount, currency);
-
-            var requestData = new
-            {
-                merchantId = _merchantId,
-                accountId = _accountId,
-                description = $"Payment for Invoice {invoice.InvoiceNumber}",
-                referenceCode,
-                amount = amount.ToString("F0", CultureInfo.InvariantCulture),
-                tax = 0,
-                taxReturnBase = 0,
-                test = 1, // Sandbox mode
-                buyerEmail = invoice.Patient.Person.User.Email ?? "buyer@test.com",
-                responseUrl = _responseUrl,
-                confirmationUrl = _confirmationUrl,
-                checkoutUrl = _checkoutUrl
-            };
-
-            // Check if a payment already exists for this appointment
-            var existingPayment = (await _unitOfWork.Repository<Payment>().GetAsync(p => p.AppointmentId == appointmentId)).FirstOrDefault();
-            
-            Payment paymentToSave;
-            if (existingPayment != null && existingPayment.Status == "Pending")
-            {
-                // Reuse existing payment
-                existingPayment.Amount = amount;
-                existingPayment.TransactionId = referenceCode;
-                existingPayment.Date = DateTime.UtcNow;
-                existingPayment.PatientInvoiceId = invoice.Id;
-                _unitOfWork.Repository<Payment>().Update(existingPayment);
-                paymentToSave = existingPayment;
-            }
-            else
-            {
-                // Create a new pending payment record
-                paymentToSave = new Payment
-                {
-                    Amount = amount,
-                    Date = DateTime.UtcNow,
-                    Status = "Pending",
-                    TransactionId = referenceCode,
-                    AppointmentId = appointmentId,
-                    PatientInvoiceId = invoice.Id
-                };
-
-                await _unitOfWork.Repository<Payment>().AddAsync(paymentToSave);
-            }
-
-            await _unitOfWork.CompleteAsync();
-
-            // Link invoice to payment after saving the payment to ensure we have a valid ID
-            if (invoice.PaymentId != paymentToSave.Id)
-            {
-                invoice.PaymentId = paymentToSave.Id; 
-                _unitOfWork.Repository<Invoice>().Update(invoice);
-                await _unitOfWork.CompleteAsync();
-            }
-
-            return System.Text.Json.JsonSerializer.Serialize(requestData);
+            _merchantId = configuration["PayU:MerchantId"] ?? string.Empty;
+            _apiKey = configuration["PayU:ApiKey"] ?? string.Empty;
         }
 
         public async Task<bool> ProcessPaymentConfirmationAsync(PayUConfirmationData data)
@@ -122,16 +33,28 @@ namespace TelePsy.BLL.Services
                 GenerateConfirmationSignature(data.ReferenceCode, data.Amount,
                     data.Currency, data.State);
 
-            // Note: PayU signatures are usually compared case-insensitively or they send them in a specific case.
+            // Note: PayU signatures are usually compared case-insensitively.
             if (!string.Equals(expectedSignature, data.Signature, StringComparison.OrdinalIgnoreCase))
             {
-                // In production, we should log this as a potential security issue
-                // return false; 
+                Console.WriteLine($"Invalid Signature. Expected: {expectedSignature}, Received: {data.Signature}");
+                return false;
             }
 
             var payment = (await _unitOfWork.Repository<Payment>().GetAsync(p => p.TransactionId == data.ReferenceCode))
                 .FirstOrDefault();
-            if (payment == null) return false;
+
+            if (payment == null)
+            {
+                Console.WriteLine($"Payment with reference {data.ReferenceCode} not found.");
+                return false;
+            }
+
+            // IDEMPOTENCY: If payment is already completed or failed, don't process again
+            if (payment.Status == "Completed" || payment.Status == "Failed")
+            {
+                Console.WriteLine($"Payment {data.ReferenceCode} already processed with status: {payment.Status}. Skipping.");
+                return true; // Return true because we already did the work, PayU should stop retrying
+            }
 
             if (data.State == 4) // Approved
             {
@@ -146,51 +69,59 @@ namespace TelePsy.BLL.Services
                     _unitOfWork.Repository<Invoice>().Update(invoice);
                 }
 
-                var appointment = (await _unitOfWork.Repository<Appointment>().GetAsync(a => a.Id == payment.AppointmentId))
-                    .FirstOrDefault();
+                var appointment = (await _unitOfWork.Repository<Appointment>().GetAsync(
+                    a => a.Id == payment.AppointmentId,
+                    includeProperties: "Patient.Person.User,Psychologist.Person.User,Therapy,SessionPackage"
+                )).FirstOrDefault();
+
                 if (appointment != null)
                 {
                     appointment.Status = AppointmentStatus.Confirmed;
-                    
-                    // Generate Zoom link if it's an online session
+
+                    if (appointment.SessionPackage != null)
+                    {
+                        appointment.SessionPackage.IsActive = true;
+                        appointment.SessionPackage.PaymentId = payment.Id;
+                        _unitOfWork.Repository<SessionPackage>().Update(appointment.SessionPackage);
+                    }
+
+                    // Generate Daily room if it's an online session
                     try
                     {
-                        var fullAppointment = (await _unitOfWork.Repository<Appointment>().GetAsync(
-                            a => a.Id == appointment.Id,
-                            includeProperties: "Patient.Person,Psychologist.Person.User,Therapy"
-                        )).FirstOrDefault();
-
-                        if (fullAppointment != null && string.IsNullOrEmpty(fullAppointment.VideoLink))
+                        if (string.IsNullOrEmpty(appointment.VideoLink))
                         {
-                            string zoomLink = await _videoService.GenerateMeetingLinkAsync(fullAppointment);
-                            appointment.VideoLink = zoomLink;
+                            appointment.VideoLink = await _videoService.GenerateMeetingLinkAsync(appointment);
                         }
                     }
                     catch (Exception ex)
                     {
-                        Console.WriteLine($"Error generating Zoom link: {ex.Message}");
+                        Console.WriteLine($"Error generating Daily room: {ex.Message}");
                     }
 
                     _unitOfWork.Repository<Appointment>().Update(appointment);
 
-                    // Send email notification to psychologist
+                    // Send email notifications independently so a failure in one does not block the other
+                    var fullAppointment = (await _unitOfWork.Repository<Appointment>().GetAsync(
+                        a => a.Id == appointment.Id,
+                        includeProperties: "Patient.Person.User,Psychologist.Person.User,Therapy,SessionPackage"
+                    )).FirstOrDefault() ?? appointment;
+
                     try
                     {
-                        var fullAppointment = (await _unitOfWork.Repository<Appointment>().GetAsync(
-                            a => a.Id == appointment.Id,
-                            includeProperties: "Patient.Person,Psychologist.Person.User,Therapy"
-                        )).FirstOrDefault();
-
-                        if (fullAppointment != null)
-                        {
-                            await _emailService.SendAppointmentNotificationAsync(fullAppointment);
-                            await _emailService.SendPaymentConfirmationAsync(fullAppointment);
-                        }
+                        await _emailService.SendAppointmentNotificationAsync(fullAppointment);
                     }
                     catch (Exception ex)
                     {
-                        // In production, log error but don't fail payment confirmation
-                        Console.WriteLine($"Error sending email notification: {ex.Message}");
+                        Console.WriteLine($"Error sending psychologist notification: {ex.Message}");
+                    }
+
+                    try
+                    {
+                        await _emailService.SendPaymentConfirmationAsync(fullAppointment);
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"Error sending patient payment confirmation: {ex.Message}");
                     }
                 }
             }
@@ -209,14 +140,6 @@ namespace TelePsy.BLL.Services
             return true;
         }
 
-        private string GenerateRequestSignature(string referenceCode, decimal amount, string currency)
-        {
-            // Request Signature: ApiKey~merchantId~referenceCode~amount~currency
-            string amountStr = FormatAmount(amount);
-            string rawSignature = $"{_apiKey}~{_merchantId}~{referenceCode}~{amountStr}~{currency}";
-            return ComputeMd5(rawSignature);
-        }
-
         private string GenerateConfirmationSignature(string referenceCode, decimal amount, string currency, int state)
         {
             // Confirmation Signature: ApiKey~merchant_id~reference_sale~value~currency~state_pol
@@ -224,16 +147,6 @@ namespace TelePsy.BLL.Services
             string amountStr = amount.ToString("F1", CultureInfo.InvariantCulture);
             string rawSignature = $"{_apiKey}~{_merchantId}~{referenceCode}~{amountStr}~{currency}~{state}";
             return ComputeMd5(rawSignature);
-        }
-
-        private string FormatAmount(decimal amount)
-        {
-            // PayU signature requires specific formatting. 
-            // If it has decimals, include one. If it's integer, no decimals (usually).
-            // This can be tricky depending on the currency. For COP, usually no decimals.
-            string amountStr = amount.ToString("F1", CultureInfo.InvariantCulture);
-            if (amountStr.EndsWith(".0")) amountStr = amount.ToString("F0", CultureInfo.InvariantCulture);
-            return amountStr;
         }
 
         private string ComputeMd5(string input)

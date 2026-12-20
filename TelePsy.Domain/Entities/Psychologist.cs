@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations.Schema;
+
 namespace TelePsy.Domain.Entities
 {
     public class Psychologist
@@ -11,6 +13,7 @@ namespace TelePsy.Domain.Entities
         public string University { get; set; }
         public int ExperienceYears { get; set; }
         public decimal SessionRate { get; set; } // Hourly rate
+        public string? PaymentAccount { get; set; }
 
         public string Bio { get; set; }
         public bool IsActive { get; set; } = true;
@@ -21,8 +24,16 @@ namespace TelePsy.Domain.Entities
         public string? CvPath { get; set; } // Path to CV file
         public string? ProfilePicturePath { get; set; } // Path to profile picture
 
+        [NotMapped]
+        public double AverageRating { get; set; }
+
+        [NotMapped]
+        public int ReviewsCount { get; set; }
+
         public ICollection<Appointment> Appointments { get; set; }
         public ICollection<PsychologistTherapy> Therapies { get; set; }
         public ICollection<PsychologistSpecialty> Specialties { get; set; }
+        public ICollection<WorkSchedule> WorkSchedules { get; set; } = new List<WorkSchedule>();
+        public ICollection<Review> Reviews { get; set; } = new List<Review>();
     }
 }

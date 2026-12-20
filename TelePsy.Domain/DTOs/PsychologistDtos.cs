@@ -16,6 +16,10 @@ namespace TelePsy.Domain.DTOs
         public string PhoneNumber { get; set; } = string.Empty;
         [Required]
         public string Gender { get; set; } = string.Empty;
+        [Required]
+        public string DocumentType { get; set; } = string.Empty;
+        [Required]
+        public string DocumentNumber { get; set; } = string.Empty;
 
         [Required]
         public string LicenseNumber { get; set; } = string.Empty;
@@ -26,6 +30,9 @@ namespace TelePsy.Domain.DTOs
         public decimal SessionRate { get; set; }
         public string Bio { get; set; } = string.Empty;
         public string Hobbies { get; set; } = string.Empty;
+
+        [StringLength(100, ErrorMessage = "La información de cuenta no puede exceder los 100 caracteres")]
+        public string? PaymentAccount { get; set; }
     }
 
     public class TherapyTypeDto

@@ -1,9 +1,14 @@
+using ClosedXML.Excel;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System;
+using System.IO;
+using System.Linq;
+using System.Security.Claims;
+using System.Threading;
 using System.Threading.Tasks;
 using TelePsy.BLL.Interfaces;
 using TelePsy.Domain.DTOs;
-using System.Linq;
 
 namespace TelePsy.API.Controllers
 {
@@ -66,6 +71,94 @@ namespace TelePsy.API.Controllers
         {
             await _adminService.UpdateCommissionRateAsync(dto.Rate);
             return Ok();
+        }
+
+        [HttpGet("packages/discounts")]
+        public async Task<IActionResult> GetPackageDiscounts()
+        {
+            var discounts = await _adminService.GetPackageDiscountsAsync();
+            return Ok(discounts.Select(k => new { Sessions = k.Key, DiscountPercentage = k.Value }));
+        }
+
+        [HttpPut("packages/discounts")]
+        public async Task<IActionResult> UpdatePackageDiscounts([FromBody] System.Collections.Generic.List<PackageDiscountDto> dto)
+        {
+            if (dto == null || !dto.Any()) return BadRequest("Invalid discount data");
+            var dict = dto.ToDictionary(x => x.Sessions, x => x.DiscountPercentage);
+            await _adminService.UpdatePackageDiscountsAsync(dict);
+            return Ok();
+        }
+
+        [HttpGet("social-links")]
+        public async Task<IActionResult> GetSocialLinks(CancellationToken cancellationToken = default)
+        {
+            var links = await _adminService.GetSocialLinksAsync(cancellationToken);
+            return Ok(links);
+        }
+
+        [HttpPut("social-links")]
+        public async Task<IActionResult> UpdateSocialLinks([FromBody] SocialLinksDto dto, CancellationToken cancellationToken = default)
+        {
+            if (dto == null)
+            {
+                return BadRequest(new
+                {
+                    isSuccess = false,
+                    message = "Los datos de redes sociales son obligatorios.",
+                    errors = new[] { new { code = "InvalidPayload", message = "Los datos de redes sociales son obligatorios." } }
+                });
+            }
+
+            var updated = await _adminService.UpdateSocialLinksAsync(dto, cancellationToken);
+            return Ok(updated);
+        }
+
+        [HttpGet("email-settings")]
+        public async Task<IActionResult> GetEmailSettings(CancellationToken cancellationToken = default)
+        {
+            var settings = await _adminService.GetEmailSettingsAsync(cancellationToken);
+            return Ok(settings);
+        }
+
+        [HttpPut("email-settings")]
+        public async Task<IActionResult> UpdateEmailSettings([FromBody] EmailSettingsDto dto, CancellationToken cancellationToken = default)
+        {
+            if (dto == null)
+            {
+                return BadRequest(new
+                {
+                    isSuccess = false,
+                    message = "Los datos de configuración de correo son obligatorios.",
+                    errors = new[] { new { code = "InvalidPayload", message = "Los datos de configuración de correo son obligatorios." } }
+                });
+            }
+
+            var updated = await _adminService.UpdateEmailSettingsAsync(dto, cancellationToken);
+            return Ok(updated);
+        }
+
+        [HttpPost("email-settings/test")]
+        public async Task<IActionResult> SendTestEmail([FromBody] TestEmailRequestDto dto, CancellationToken cancellationToken = default)
+        {
+            if (dto == null || string.IsNullOrWhiteSpace(dto.RecipientEmail))
+            {
+                return BadRequest(new
+                {
+                    isSuccess = false,
+                    message = "El correo destinatario es obligatorio.",
+                    errors = new[] { new { code = "InvalidPayload", message = "El correo destinatario es obligatorio." } }
+                });
+            }
+
+            try
+            {
+                await _adminService.SendTestEmailAsync(dto.RecipientEmail, cancellationToken);
+                return Ok(new { message = $"Correo de prueba enviado exitosamente a {dto.RecipientEmail.Trim()}." });
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new { message = $"No se pudo enviar el correo de prueba: {ex.Message}" });
+            }
         }
 
         [HttpGet("patients")]
@@ -223,12 +316,111 @@ namespace TelePsy.API.Controllers
         }
 
         [HttpGet("payments")]
-        public async Task<IActionResult> GetPaymentManagement([FromQuery] int? psychologistId = null, [FromQuery] int? patientId = null, [FromQuery] DateTime? startDate = null, [FromQuery] DateTime? endDate = null)
+        public async Task<IActionResult> GetPaymentManagement([FromQuery] int? psychologistId = null, [FromQuery] int? patientId = null, [FromQuery] string? search = null, [FromQuery] string? status = null, [FromQuery] DateTime? startDate = null, [FromQuery] DateTime? endDate = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 10)
         {
             try
             {
-                var payments = await _adminService.GetPaymentManagementAsync(psychologistId, patientId, startDate, endDate);
-                return Ok(payments);
+                var (payments, totalCount) = await _adminService.GetPaymentManagementAsync(psychologistId, patientId, search, status, startDate, endDate, page, pageSize);
+                return Ok(new
+                {
+                    Data = payments,
+                    TotalCount = totalCount,
+                    Page = page,
+                    PageSize = pageSize
+                });
+            }
+            catch (System.Exception ex)
+            {
+                return BadRequest(ex.Message);
+            }
+        }
+
+        [HttpGet("payments/export")]
+        public async Task<IActionResult> ExportPaymentReport([FromQuery] int? psychologistId = null, [FromQuery] int? patientId = null, [FromQuery] string? search = null, [FromQuery] string? status = null, [FromQuery] DateTime? startDate = null, [FromQuery] DateTime? endDate = null)
+        {
+            try
+            {
+                var (payments, _) = await _adminService.GetPaymentManagementAsync(psychologistId, patientId, search, status, startDate, endDate, 1, int.MaxValue);
+                var orderedPayments = payments
+                    .OrderByDescending(p => p.Date)
+                    .ToList();
+
+                using var workbook = new XLWorkbook();
+                var worksheet = workbook.Worksheets.Add("Reporte de pagos");
+
+                var headers = new[]
+                {
+                    "Fecha",
+                    "Factura",
+                    "Paciente",
+                    "Psicólogo",
+                    "Servicio",
+                    "Total",
+                    "Comisión",
+                    "A pagar",
+                    "Paciente asistió",
+                    "Psicólogo asistió",
+                    "Estado",
+                    "Cuenta de pago"
+                };
+
+                for (var i = 0; i < headers.Length; i++)
+                {
+                    worksheet.Cell(1, i + 1).Value = headers[i];
+                    worksheet.Cell(1, i + 1).Style.Font.Bold = true;
+                    worksheet.Cell(1, i + 1).Style.Fill.BackgroundColor = XLColor.FromHtml("#E7ECFF");
+                }
+
+                for (var rowIndex = 0; rowIndex < orderedPayments.Count; rowIndex++)
+                {
+                    var payment = orderedPayments[rowIndex];
+                    var rowNumber = rowIndex + 2;
+
+                    worksheet.Cell(rowNumber, 1).Value = payment.Date.ToString("yyyy-MM-dd");
+                    worksheet.Cell(rowNumber, 2).Value = payment.InvoiceNumber ?? string.Empty;
+                    worksheet.Cell(rowNumber, 3).Value = payment.PatientName ?? string.Empty;
+                    worksheet.Cell(rowNumber, 4).Value = payment.PsychologistName ?? string.Empty;
+                    worksheet.Cell(rowNumber, 5).Value = payment.ServiceName ?? string.Empty;
+                    worksheet.Cell(rowNumber, 6).Value = (double)payment.TotalAmount;
+                    worksheet.Cell(rowNumber, 7).Value = (double)payment.PlatformCommission;
+                    worksheet.Cell(rowNumber, 8).Value = (double)payment.PsychologistShare;
+                    worksheet.Cell(rowNumber, 9).Value = payment.PatientAttended ? "Sí" : "No";
+                    worksheet.Cell(rowNumber, 10).Value = payment.PsychologistAttended ? "Sí" : "No";
+                    worksheet.Cell(rowNumber, 11).Value = payment.IsPaidToPsychologist ? "Pagado" : "Pendiente";
+                    worksheet.Cell(rowNumber, 12).Value = payment.PsychologistPaymentAccount ?? string.Empty;
+                }
+
+                worksheet.Columns(1, 12).AdjustToContents();
+                worksheet.Range(1, 1, 1, 12).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+                worksheet.Range(1, 1, orderedPayments.Count + 1, 12).Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+                worksheet.Range(1, 1, orderedPayments.Count + 1, 12).Style.Border.InsideBorder = XLBorderStyleValues.Thin;
+
+                using var stream = new MemoryStream();
+                workbook.SaveAs(stream);
+                stream.Position = 0;
+
+                var fileName = $"reporte-pagos-{DateTime.UtcNow:yyyyMMdd-HHmmss}.xlsx";
+                return File(stream.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
+            }
+            catch (System.Exception ex)
+            {
+                return BadRequest(ex.Message);
+            }
+        }
+
+        [HttpGet("payments/all")]
+        public async Task<IActionResult> GetAllPayments([FromQuery] int page = 1, [FromQuery] int pageSize = 10, [FromQuery] string? search = null, [FromQuery] string? identification = null, [FromQuery] string? status = null, [FromQuery] DateTime? startDate = null, [FromQuery] DateTime? endDate = null)
+        {
+            try
+            {
+                var (payments, totalCount) = await _adminService.GetAllPaymentsAsync(page, pageSize, search, identification, status, startDate, endDate);
+                return Ok(new
+                {
+                    Data = payments,
+                    TotalCount = totalCount,
+                    Page = page,
+                    PageSize = pageSize
+                });
             }
             catch (System.Exception ex)
             {
@@ -237,12 +429,41 @@ namespace TelePsy.API.Controllers
         }
 
         [HttpPost("payments/payout")]
-        public async Task<IActionResult> ProcessPsychologistPayout([FromBody] PsychologistPayoutRequestDto request)
+        public async Task<IActionResult> ProcessPsychologistPayout(
+            [FromBody] PsychologistPayoutRequestDto request,
+            CancellationToken cancellationToken = default)
         {
             try
             {
-                await _adminService.ProcessPsychologistPayoutAsync(request);
+                var processedByUserId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                var firstName = User.FindFirst("FirstName")?.Value;
+                var lastName = User.FindFirst("LastName")?.Value;
+                var fullName = $"{firstName} {lastName}".Trim();
+                var processedByName = !string.IsNullOrWhiteSpace(fullName)
+                    ? fullName
+                    : User.FindFirst(ClaimTypes.Name)?.Value;
+
+                await _adminService.ProcessPsychologistPayoutAsync(
+                    request,
+                    processedByUserId,
+                    processedByName,
+                    cancellationToken);
+
                 return Ok(new { Message = "Payout processed successfully" });
+            }
+            catch (System.Exception ex)
+            {
+                return BadRequest(ex.Message);
+            }
+        }
+
+        [HttpPost("payments/{id}/mark-paid")]
+        public async Task<IActionResult> MarkPaymentAsPaid(int id)
+        {
+            try
+            {
+                await _adminService.MarkPaymentAsPaidAsync(id);
+                return Ok(new { Message = "Payment marked as paid manually" });
             }
             catch (System.Exception ex)
             {
@@ -259,5 +480,11 @@ namespace TelePsy.API.Controllers
     public class CommissionDto
     {
         public decimal Rate { get; set; }
+    }
+
+    public class PackageDiscountDto
+    {
+        public int Sessions { get; set; }
+        public decimal DiscountPercentage { get; set; }
     }
 }

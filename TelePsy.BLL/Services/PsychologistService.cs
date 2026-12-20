@@ -20,18 +20,32 @@ namespace TelePsy.BLL.Services
 
         public async Task<Psychologist?> GetPsychologistByIdAsync(int id)
         {
-            return (await _unitOfWork.Repository<Psychologist>().GetAsync(
+            var psychologist = (await _unitOfWork.Repository<Psychologist>().GetAsync(
                 p => p.Id == id,
                 includeProperties: "Person.User,Therapies.Therapy,Specialties.Specialty"
             )).FirstOrDefault();
+
+            if (psychologist != null)
+            {
+                await ResolvePsychologistUrlsAsync(psychologist);
+                await PopulateReviewStatsAsync(new[] { psychologist });
+            }
+            return psychologist;
         }
 
         public async Task<Psychologist?> GetPsychologistByUserIdAsync(string userId)
         {
-            return (await _unitOfWork.Repository<Psychologist>().GetAsync(
+            var psychologist = (await _unitOfWork.Repository<Psychologist>().GetAsync(
                 p => p.Person.UserId == userId,
                 includeProperties: "Person.User,Therapies.Therapy,Specialties.Specialty"
             )).FirstOrDefault();
+
+            if (psychologist != null)
+            {
+                await PopulateReviewStatsAsync(new[] { psychologist });
+            }
+            // if (psychologist != null) await ResolvePsychologistUrlsAsync(psychologist);
+            return psychologist;
         }
 
         public async Task UpdateProfileAsync(int psychologistId, PsychologistProfileDto dto)
@@ -51,6 +65,7 @@ namespace TelePsy.BLL.Services
             psychologist.SessionRate = dto.SessionRate;
             psychologist.Bio = dto.Bio;
             psychologist.Hobbies = dto.Hobbies;
+            psychologist.PaymentAccount = dto.PaymentAccount;
 
             // Update Person fields
             if (psychologist.Person != null)
@@ -61,6 +76,8 @@ namespace TelePsy.BLL.Services
                 psychologist.Person.State = dto.State;
                 psychologist.Person.PhoneNumber = dto.PhoneNumber;
                 psychologist.Person.Gender = dto.Gender;
+                psychologist.Person.DocumentType = dto.DocumentType;
+                psychologist.Person.DocumentNumber = dto.DocumentNumber;
                 
                 _unitOfWork.Repository<Person>().Update(psychologist.Person);
             }
@@ -71,17 +88,68 @@ namespace TelePsy.BLL.Services
 
         public async Task<IEnumerable<Psychologist>> GetAllPsychologistsAsync()
         {
-            return await _unitOfWork.Repository<Psychologist>().GetAsync(
+            var psychologists = (await _unitOfWork.Repository<Psychologist>().GetAsync(
                 includeProperties: "Person"
-            );
+            )).ToList();
+
+            foreach (var p in psychologists) await ResolvePsychologistUrlsAsync(p);
+            await PopulateReviewStatsAsync(psychologists);
+            return psychologists;
         }
 
         public async Task<IEnumerable<Psychologist>> GetVerifiedPsychologistsAsync()
         {
-            return await _unitOfWork.Repository<Psychologist>().GetAsync(
+            var psychologists = (await _unitOfWork.Repository<Psychologist>().GetAsync(
                 p => p.IsVerified && p.IsActive,
                 includeProperties: "Person,Therapies.Therapy,Specialties.Specialty"
-            );
+            )).ToList();
+
+            foreach (var p in psychologists) await ResolvePsychologistUrlsAsync(p);
+            await PopulateReviewStatsAsync(psychologists);
+            return psychologists;
+        }
+
+        private async Task PopulateReviewStatsAsync(IEnumerable<Psychologist> psychologists)
+        {
+            var list = psychologists.ToList();
+            if (list.Count == 0) return;
+
+            var psychologistIds = list.Select(p => p.Id).Distinct().ToList();
+            var reviews = await _unitOfWork.Repository<Review>().FindAsync(r => psychologistIds.Contains(r.PsychologistId));
+
+            var statsByPsychologist = reviews
+                .GroupBy(r => r.PsychologistId)
+                .ToDictionary(
+                    g => g.Key,
+                    g => (Average: Math.Round(g.Average(r => r.Rating), 1), Count: g.Count())
+                );
+
+            foreach (var p in list)
+            {
+                if (statsByPsychologist.TryGetValue(p.Id, out var stats))
+                {
+                    p.AverageRating = stats.Average;
+                    p.ReviewsCount = stats.Count;
+                }
+                else
+                {
+                    p.AverageRating = 0;
+                    p.ReviewsCount = 0;
+                }
+            }
+        }
+
+        private async Task ResolvePsychologistUrlsAsync(Psychologist p)
+        {
+            if (!string.IsNullOrEmpty(p.ProfilePicturePath) && !p.ProfilePicturePath.StartsWith("http"))
+            {
+                p.ProfilePicturePath = await _fileStorageService.GetFileUrlAsync(p.ProfilePicturePath, "profile-pictures");
+            }
+
+            if (!string.IsNullOrEmpty(p.CvPath) && !p.CvPath.StartsWith("http"))
+            {
+                p.CvPath = await _fileStorageService.GetFileUrlAsync(p.CvPath, "cvs");
+            }
         }
 
         public async Task UploadCvAsync(int psychologistId, Stream fileStream, string fileName)
@@ -160,6 +228,11 @@ namespace TelePsy.BLL.Services
 
         public async Task UpdatePsychologistServiceAsync(int psychologistId, UpdatePsychologistServiceDto dto)
         {
+            if (dto.IsActive && dto.Rate < 60000m)
+            {
+                throw new ArgumentException("La tarifa mínima para un servicio es de $60.000 COP.");
+            }
+
             var existing = (await _unitOfWork.Repository<PsychologistTherapy>().GetAsync(
                 pt => pt.PsychologistId == psychologistId && pt.TherapyId == dto.TherapyId
             )).FirstOrDefault();
@@ -308,7 +381,8 @@ namespace TelePsy.BLL.Services
                     NetAmount = net,
                     Status = a.Status.ToString(),
                     PatientAttended = a.PatientJoinedAt.HasValue,
-                    PsychologistAttended = a.PsychologistJoinedAt.HasValue
+                    PsychologistAttended = a.PsychologistJoinedAt.HasValue,
+                    IsPaidToPsychologist = a.PsychologistInvoiceId.HasValue
                 };
             }).OrderByDescending(i => i.Date).ToList();
 

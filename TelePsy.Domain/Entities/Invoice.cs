@@ -25,6 +25,12 @@ namespace TelePsy.Domain.Entities
         public int? PsychologistId { get; set; }
         public Psychologist Psychologist { get; set; }
 
+        // Audit metadata for who processed the settlement
+        public string? ProcessedByUserId { get; set; }
+        public User? ProcessedByUser { get; set; }
+        public string? ProcessedByName { get; set; }
+        public string? PaymentAccountSnapshot { get; set; }
+
         public ICollection<InvoiceDetail> Details { get; set; }
     }
 }

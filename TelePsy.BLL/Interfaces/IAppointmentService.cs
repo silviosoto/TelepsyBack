@@ -11,8 +11,11 @@ namespace TelePsy.BLL.Interfaces
         Task<Appointment> CreateAppointmentAsync(Appointment appointment);
         Task<IEnumerable<Appointment>> GetAppointmentsForPatientAsync(int patientId);
         Task<IEnumerable<Appointment>> GetPatientAppointmentsByUserIdAsync(string userId);
-        Task<IEnumerable<Appointment>> GetAppointmentsForPsychologistAsync(int psychologistId);
+        Task<IEnumerable<PsychologistAppointmentDto>> GetAppointmentsForPsychologistAsync(int psychologistId);
+        Task<IEnumerable<SessionPackage>> GetActivePackagesForPatientAsync(string userId);
         Task CancelAppointmentAsync(int appointmentId);
+        Task MarkAppointmentAsCompletedAsync(int appointmentId, string userId);
+        Task MarkAppointmentAsNoShowAsync(int appointmentId);
         Task RescheduleAppointmentAsync(int appointmentId, DateTime newDate);
         Task<IEnumerable<WorkScheduleDto>> GetWorkScheduleAsync(int psychologistId);
 
@@ -27,6 +30,6 @@ namespace TelePsy.BLL.Interfaces
         // Booking Flow
         Task<BookingResponseDto> InitiateBookingAsync(string userId, InitiateBookingDto dto);
         Task<CheckoutSummaryDto> GetCheckoutSummaryAsync(int appointmentId);
-        Task<string> JoinAppointmentAsync(int appointmentId, string userId, string role);
+        Task<JoinAppointmentSessionDto> JoinAppointmentAsync(int appointmentId, string userId, string role);
     }
 }

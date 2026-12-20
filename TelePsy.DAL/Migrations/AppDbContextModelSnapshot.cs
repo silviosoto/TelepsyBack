@@ -188,11 +188,17 @@ namespace TelePsy.DAL.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<int>("DurationMinutes")
                         .HasColumnType("int");
 
                     b.Property<int>("PatientId")
                         .HasColumnType("int");
+
+                    b.Property<DateTime?>("PatientJoinedAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<int?>("PaymentId")
                         .HasColumnType("int");
@@ -203,11 +209,20 @@ namespace TelePsy.DAL.Migrations
                     b.Property<int?>("PsychologistInvoiceId")
                         .HasColumnType("int");
 
+                    b.Property<DateTime?>("PsychologistJoinedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<decimal>("Rate")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<string>("ReasonForConsultation")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<DateTime>("ScheduledTime")
                         .HasColumnType("datetime2");
+
+                    b.Property<int?>("SessionPackageId")
+                        .HasColumnType("int");
 
                     b.Property<int>("Status")
                         .HasMaxLength(50)
@@ -227,6 +242,8 @@ namespace TelePsy.DAL.Migrations
                     b.HasIndex("PsychologistId");
 
                     b.HasIndex("PsychologistInvoiceId");
+
+                    b.HasIndex("SessionPackageId");
 
                     b.HasIndex("TherapyId");
 
@@ -420,8 +437,19 @@ namespace TelePsy.DAL.Migrations
                     b.Property<int?>("PatientId")
                         .HasColumnType("int");
 
+                    b.Property<string>("PaymentAccountSnapshot")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
                     b.Property<int?>("PaymentId")
                         .HasColumnType("int");
+
+                    b.Property<string>("ProcessedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("ProcessedByUserId")
+                        .HasColumnType("nvarchar(450)");
 
                     b.Property<int?>("PsychologistId")
                         .HasColumnType("int");
@@ -438,6 +466,8 @@ namespace TelePsy.DAL.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("PatientId");
+
+                    b.HasIndex("ProcessedByUserId");
 
                     b.HasIndex("PsychologistId");
 
@@ -457,6 +487,9 @@ namespace TelePsy.DAL.Migrations
 
                     b.Property<decimal>("CommissionAmount")
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("CommissionRate")
+                        .HasColumnType("decimal(5,4)");
 
                     b.Property<string>("Description")
                         .IsRequired()
@@ -558,6 +591,61 @@ namespace TelePsy.DAL.Migrations
                     b.ToTable("Payments");
                 });
 
+            modelBuilder.Entity("TelePsy.Domain.Entities.PaymentAttempt", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<string>("GatewayTransactionId")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<int>("PaymentId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("ProviderReference")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PaymentId");
+
+                    b.HasIndex("Provider", "ProviderReference")
+                        .IsUnique()
+                        .HasFilter("[Provider] = N'Wompi'");
+
+                    b.ToTable("PaymentAttempts");
+                });
+
             modelBuilder.Entity("TelePsy.Domain.Entities.Person", b =>
                 {
                     b.Property<int>("Id")
@@ -581,6 +669,12 @@ namespace TelePsy.DAL.Migrations
 
                     b.Property<DateTime>("DateOfBirth")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("DocumentNumber")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("DocumentType")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("FirstName")
                         .IsRequired()
@@ -652,6 +746,9 @@ namespace TelePsy.DAL.Migrations
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("PaymentAccount")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<int>("PersonId")
                         .HasColumnType("int");
@@ -750,6 +847,10 @@ namespace TelePsy.DAL.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("FocusedMentalExam")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("Interventions")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -771,6 +872,9 @@ namespace TelePsy.DAL.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int?>("ServiceAttentionRecordId")
+                        .HasColumnType("int");
+
                     b.Property<int>("SessionNumber")
                         .HasColumnType("int");
 
@@ -786,7 +890,164 @@ namespace TelePsy.DAL.Migrations
 
                     b.HasIndex("PsychologistId");
 
+                    b.HasIndex("ServiceAttentionRecordId");
+
                     b.ToTable("PsychologyNotes");
+                });
+
+            modelBuilder.Entity("TelePsy.Domain.Entities.Review", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AppointmentId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsAnonymous")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<int>("PatientId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PsychologistId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Rating")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AppointmentId")
+                        .IsUnique();
+
+                    b.HasIndex("PatientId");
+
+                    b.HasIndex("PsychologistId", "CreatedAt");
+
+                    b.ToTable("Reviews");
+                });
+
+            modelBuilder.Entity("TelePsy.Domain.Entities.ServiceAttentionRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("EvaluationData")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("InitialAppointmentId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("LastUpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("MainDiagnosis")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("PatientId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PsychologistId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("TherapyId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TreatmentPlan")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InitialAppointmentId");
+
+                    b.HasIndex("PatientId");
+
+                    b.HasIndex("PsychologistId");
+
+                    b.HasIndex("TherapyId");
+
+                    b.ToTable("ServiceAttentionRecords");
+                });
+
+            modelBuilder.Entity("TelePsy.Domain.Entities.SessionPackage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("DiscountPercentage")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("FinalAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal>("OriginalTotalAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("PatientId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("PaymentId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PsychologistId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TherapyId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TotalSessions")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UsedSessions")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PatientId");
+
+                    b.HasIndex("PaymentId")
+                        .IsUnique()
+                        .HasFilter("[PaymentId] IS NOT NULL");
+
+                    b.HasIndex("PsychologistId");
+
+                    b.HasIndex("TherapyId");
+
+                    b.ToTable("SessionPackages");
                 });
 
             modelBuilder.Entity("TelePsy.Domain.Entities.Specialty", b =>
@@ -911,6 +1172,73 @@ namespace TelePsy.DAL.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
+            modelBuilder.Entity("TelePsy.Domain.Entities.WompiWebhookLog", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<long?>("AmountInCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool?>("ChecksumHeaderMatches")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Currency")
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<string>("Environment")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<long>("EventTimestamp")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("ProcessingMessage")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("ProcessingStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTime>("ReceivedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<bool?>("SignatureValid")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("TransactionId")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("TransactionStatus")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReceivedAt");
+
+                    b.HasIndex("Reference");
+
+                    b.ToTable("WompiWebhookLogs");
+                });
+
             modelBuilder.Entity("TelePsy.Domain.Entities.WorkSchedule", b =>
                 {
                     b.Property<int>("Id")
@@ -1021,6 +1349,11 @@ namespace TelePsy.DAL.Migrations
                         .WithMany()
                         .HasForeignKey("PsychologistInvoiceId");
 
+                    b.HasOne("TelePsy.Domain.Entities.SessionPackage", "SessionPackage")
+                        .WithMany("Appointments")
+                        .HasForeignKey("SessionPackageId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("TelePsy.Domain.Entities.Therapy", "Therapy")
                         .WithMany()
                         .HasForeignKey("TherapyId")
@@ -1032,6 +1365,8 @@ namespace TelePsy.DAL.Migrations
                     b.Navigation("Psychologist");
 
                     b.Navigation("PsychologistInvoice");
+
+                    b.Navigation("SessionPackage");
 
                     b.Navigation("Therapy");
                 });
@@ -1084,12 +1419,19 @@ namespace TelePsy.DAL.Migrations
                         .HasForeignKey("PatientId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("TelePsy.Domain.Entities.User", "ProcessedByUser")
+                        .WithMany()
+                        .HasForeignKey("ProcessedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("TelePsy.Domain.Entities.Psychologist", "Psychologist")
                         .WithMany()
                         .HasForeignKey("PsychologistId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Patient");
+
+                    b.Navigation("ProcessedByUser");
 
                     b.Navigation("Psychologist");
                 });
@@ -1139,6 +1481,17 @@ namespace TelePsy.DAL.Migrations
                     b.Navigation("Appointment");
 
                     b.Navigation("PatientInvoice");
+                });
+
+            modelBuilder.Entity("TelePsy.Domain.Entities.PaymentAttempt", b =>
+                {
+                    b.HasOne("TelePsy.Domain.Entities.Payment", "Payment")
+                        .WithMany("Attempts")
+                        .HasForeignKey("PaymentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Payment");
                 });
 
             modelBuilder.Entity("TelePsy.Domain.Entities.Person", b =>
@@ -1219,11 +1572,113 @@ namespace TelePsy.DAL.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("TelePsy.Domain.Entities.ServiceAttentionRecord", "ServiceAttentionRecord")
+                        .WithMany("EvolutionNotes")
+                        .HasForeignKey("ServiceAttentionRecordId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Appointment");
 
                     b.Navigation("Patient");
 
                     b.Navigation("Psychologist");
+
+                    b.Navigation("ServiceAttentionRecord");
+                });
+
+            modelBuilder.Entity("TelePsy.Domain.Entities.Review", b =>
+                {
+                    b.HasOne("TelePsy.Domain.Entities.Appointment", "Appointment")
+                        .WithOne("Review")
+                        .HasForeignKey("TelePsy.Domain.Entities.Review", "AppointmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TelePsy.Domain.Entities.Patient", "Patient")
+                        .WithMany("Reviews")
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TelePsy.Domain.Entities.Psychologist", "Psychologist")
+                        .WithMany("Reviews")
+                        .HasForeignKey("PsychologistId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Appointment");
+
+                    b.Navigation("Patient");
+
+                    b.Navigation("Psychologist");
+                });
+
+            modelBuilder.Entity("TelePsy.Domain.Entities.ServiceAttentionRecord", b =>
+                {
+                    b.HasOne("TelePsy.Domain.Entities.Appointment", "InitialAppointment")
+                        .WithMany()
+                        .HasForeignKey("InitialAppointmentId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("TelePsy.Domain.Entities.Patient", "Patient")
+                        .WithMany()
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TelePsy.Domain.Entities.Psychologist", "Psychologist")
+                        .WithMany()
+                        .HasForeignKey("PsychologistId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TelePsy.Domain.Entities.Therapy", "Therapy")
+                        .WithMany()
+                        .HasForeignKey("TherapyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("InitialAppointment");
+
+                    b.Navigation("Patient");
+
+                    b.Navigation("Psychologist");
+
+                    b.Navigation("Therapy");
+                });
+
+            modelBuilder.Entity("TelePsy.Domain.Entities.SessionPackage", b =>
+                {
+                    b.HasOne("TelePsy.Domain.Entities.Patient", "Patient")
+                        .WithMany()
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TelePsy.Domain.Entities.Payment", "Payment")
+                        .WithOne()
+                        .HasForeignKey("TelePsy.Domain.Entities.SessionPackage", "PaymentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("TelePsy.Domain.Entities.Psychologist", "Psychologist")
+                        .WithMany()
+                        .HasForeignKey("PsychologistId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TelePsy.Domain.Entities.Therapy", "Therapy")
+                        .WithMany()
+                        .HasForeignKey("TherapyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Patient");
+
+                    b.Navigation("Payment");
+
+                    b.Navigation("Psychologist");
+
+                    b.Navigation("Therapy");
                 });
 
             modelBuilder.Entity("TelePsy.Domain.Entities.WorkSchedule", b =>
@@ -1241,6 +1696,8 @@ namespace TelePsy.DAL.Migrations
                 {
                     b.Navigation("Payment")
                         .IsRequired();
+
+                    b.Navigation("Review");
                 });
 
             modelBuilder.Entity("TelePsy.Domain.Entities.Department", b =>
@@ -1261,15 +1718,34 @@ namespace TelePsy.DAL.Migrations
                     b.Navigation("Appointments");
 
                     b.Navigation("ClinicalRecords");
+
+                    b.Navigation("Reviews");
+                });
+
+            modelBuilder.Entity("TelePsy.Domain.Entities.Payment", b =>
+                {
+                    b.Navigation("Attempts");
                 });
 
             modelBuilder.Entity("TelePsy.Domain.Entities.Psychologist", b =>
                 {
                     b.Navigation("Appointments");
 
+                    b.Navigation("Reviews");
+
                     b.Navigation("Specialties");
 
                     b.Navigation("Therapies");
+                });
+
+            modelBuilder.Entity("TelePsy.Domain.Entities.ServiceAttentionRecord", b =>
+                {
+                    b.Navigation("EvolutionNotes");
+                });
+
+            modelBuilder.Entity("TelePsy.Domain.Entities.SessionPackage", b =>
+                {
+                    b.Navigation("Appointments");
                 });
 
             modelBuilder.Entity("TelePsy.Domain.Entities.Specialty", b =>

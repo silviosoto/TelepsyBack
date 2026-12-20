@@ -1,7 +1,9 @@
+using Microsoft.EntityFrameworkCore.Storage;
 using System;
 using System.Collections;
 using System.Threading.Tasks;
 using TelePsy.DAL.Context;
+using Microsoft.EntityFrameworkCore;
 
 namespace TelePsy.DAL.Repositories
 {
@@ -35,6 +37,28 @@ namespace TelePsy.DAL.Repositories
         public async Task<int> CompleteAsync()
         {
             return await _context.SaveChangesAsync();
+        }
+
+        public async Task BeginTransactionAsync()
+        {
+            await _context.Database.BeginTransactionAsync();
+        }
+
+        public async Task CommitTransactionAsync()
+        {
+            if (_context.Database.CurrentTransaction != null)
+                await _context.Database.CommitTransactionAsync();
+        }
+
+        public async Task RollbackTransactionAsync()
+        {
+            if (_context.Database.CurrentTransaction != null)
+                await _context.Database.RollbackTransactionAsync();
+        }
+
+        public IExecutionStrategy CreateExecutionStrategy()
+        {
+            return _context.Database.CreateExecutionStrategy();
         }
 
         public void Dispose()

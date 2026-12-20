@@ -21,6 +21,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\TelePsy.API\TelePsy.API.csproj" />
     <ProjectReference Include="..\TelePsy.BLL\TelePsy.BLL.csproj" />
     <ProjectReference Include="..\TelePsy.Domain\TelePsy.Domain.csproj" />
     <ProjectReference Include="..\TelePsy.DAL\TelePsy.DAL.csproj" />

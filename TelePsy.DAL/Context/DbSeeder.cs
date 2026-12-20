@@ -1,19 +1,22 @@
 using Microsoft.AspNetCore.Identity;
-using TelePsy.Domain.Entities;
-using TelePsy.DAL.Context;
 using Microsoft.Extensions.DependencyInjection;
+using TelePsy.Domain.Entities;
 
 namespace TelePsy.DAL.Context
 {
     public static class DbSeeder
     {
-        public static async Task SeedAsync(IServiceProvider serviceProvider)
+        public static async Task SeedAsync(
+            IServiceProvider serviceProvider,
+            bool seedDemoUsers = false,
+            string? bootstrapAdminEmail = null,
+            string? bootstrapAdminPassword = null)
         {
             var userManager = serviceProvider.GetRequiredService<UserManager<User>>();
             var roleManager = serviceProvider.GetRequiredService<RoleManager<IdentityRole>>();
             var context = serviceProvider.GetRequiredService<AppDbContext>();
 
-            // Roles
+            // Roles (always required in all environments)
             string[] roles = { "Admin", "Psychologist", "Patient" };
             foreach (var role in roles)
             {
@@ -23,8 +26,37 @@ namespace TelePsy.DAL.Context
                 }
             }
 
-            // Admin User
-            string adminEmail = "admin@telepsy.com";
+            // Reference catalogs (always required in all environments)
+            await SeedLocationsAsync(context);
+            await SeedTherapiesAsync(context);
+            await SeedSpecialtiesAsync(context);
+
+            // Optional production bootstrap admin via secure configuration (Key Vault / App Settings)
+            if (!string.IsNullOrWhiteSpace(bootstrapAdminEmail) &&
+                !string.IsNullOrWhiteSpace(bootstrapAdminPassword))
+            {
+                await EnsureAdminAccountAsync(
+                    userManager,
+                    context,
+                    bootstrapAdminEmail.Trim(),
+                    bootstrapAdminPassword);
+            }
+
+            // Demo/test users are ONLY seeded in Development
+            if (!seedDemoUsers)
+            {
+                return;
+            }
+
+            await SeedDemoUsersAsync(userManager, context);
+        }
+
+        private static async Task EnsureAdminAccountAsync(
+            UserManager<User> userManager,
+            AppDbContext context,
+            string adminEmail,
+            string adminPassword)
+        {
             var adminUser = await userManager.FindByEmailAsync(adminEmail);
             if (adminUser == null)
             {
@@ -34,11 +66,18 @@ namespace TelePsy.DAL.Context
                     Email = adminEmail,
                     EmailConfirmed = true
                 };
-                await userManager.CreateAsync(adminUser, "Admin123!");
+                var createResult = await userManager.CreateAsync(adminUser, adminPassword);
+                if (!createResult.Succeeded)
+                {
+                    return;
+                }
+            }
+
+            if (!await userManager.IsInRoleAsync(adminUser, "Admin"))
+            {
                 await userManager.AddToRoleAsync(adminUser, "Admin");
             }
 
-            // Create Person for Admin if not exists
             var adminPerson = context.People.FirstOrDefault(p => p.UserId == adminUser.Id);
             if (adminPerson == null)
             {
@@ -52,7 +91,7 @@ namespace TelePsy.DAL.Context
                     Address = "System",
                     City = "System",
                     State = "System",
-                    Country = "System",
+                    Country = "Colombia",
                     DateOfBirth = new DateTime(2000, 1, 1),
                     Gender = "Other"
                 };
@@ -60,7 +99,6 @@ namespace TelePsy.DAL.Context
                 await context.SaveChangesAsync();
             }
 
-            // Create Admin record if not exists
             var adminRecord = context.Admins.FirstOrDefault(a => a.PersonId == adminPerson.Id);
             if (adminRecord == null)
             {
@@ -73,9 +111,16 @@ namespace TelePsy.DAL.Context
                 context.Admins.Add(adminRecord);
                 await context.SaveChangesAsync();
             }
+        }
+
+        private static async Task SeedDemoUsersAsync(
+            UserManager<User> userManager,
+            AppDbContext context)
+        {
+            await EnsureAdminAccountAsync(userManager, context, "admin@telepsy.com", "Admin123!");
 
             // Test Psychologist
-            string psychEmail = "psych@telepsy.com";
+            const string psychEmail = "psych@telepsy.com";
             if (await userManager.FindByEmailAsync(psychEmail) == null)
             {
                 var psychUser = new User { UserName = psychEmail, Email = psychEmail, EmailConfirmed = true };
@@ -84,11 +129,11 @@ namespace TelePsy.DAL.Context
                 {
                     await userManager.AddToRoleAsync(psychUser, "Psychologist");
 
-                    var person = new Person 
-                    { 
-                        FirstName = "John", 
-                        LastName = "Doe", 
-                        UserId = psychUser.Id, 
+                    var person = new Person
+                    {
+                        FirstName = "John",
+                        LastName = "Doe",
+                        UserId = psychUser.Id,
                         IsActive = true,
                         PhoneNumber = "1234567890",
                         Address = "123 Psych St",
@@ -101,10 +146,10 @@ namespace TelePsy.DAL.Context
                     context.People.Add(person);
                     await context.SaveChangesAsync();
 
-                    var psychologist = new Psychologist 
-                    { 
-                        PersonId = person.Id, 
-                        IsActive = true, 
+                    var psychologist = new Psychologist
+                    {
+                        PersonId = person.Id,
+                        IsActive = true,
                         LicenseNumber = "PSY12345",
                         Specialization = "Clinical Psychology",
                         ExperienceYears = 10,
@@ -119,7 +164,7 @@ namespace TelePsy.DAL.Context
             }
 
             // Test Patient
-            string patientEmail = "patient@telepsy.com";
+            const string patientEmail = "patient@telepsy.com";
             if (await userManager.FindByEmailAsync(patientEmail) == null)
             {
                 var patientUser = new User { UserName = patientEmail, Email = patientEmail, EmailConfirmed = true };
@@ -128,11 +173,11 @@ namespace TelePsy.DAL.Context
                 {
                     await userManager.AddToRoleAsync(patientUser, "Patient");
 
-                    var person = new Person 
-                    { 
-                        FirstName = "Jane", 
-                        LastName = "Smith", 
-                        UserId = patientUser.Id, 
+                    var person = new Person
+                    {
+                        FirstName = "Jane",
+                        LastName = "Smith",
+                        UserId = patientUser.Id,
                         IsActive = true,
                         PhoneNumber = "0987654321",
                         Address = "456 Patient Rd",
@@ -145,10 +190,10 @@ namespace TelePsy.DAL.Context
                     context.People.Add(person);
                     await context.SaveChangesAsync();
 
-                    var patient = new Patient 
-                    { 
-                        PersonId = person.Id, 
-                        IsActive = true, 
+                    var patient = new Patient
+                    {
+                        PersonId = person.Id,
+                        IsActive = true,
                         Occupation = "Teacher",
                         EmergencyContact = "Mom: 555-1234",
                         PreferredGender = "No Preference",
@@ -159,49 +204,40 @@ namespace TelePsy.DAL.Context
                 }
             }
 
-            // Seed Locations
-            await SeedLocationsAsync(context);
-
-            // Seed Therapies and Specialties
-            await SeedTherapiesAsync(context);
-            await SeedSpecialtiesAsync(context);
-
             // Ensure test psychologist is verified and has services
             var john = context.Psychologists.FirstOrDefault(p => p.LicenseNumber == "PSY12345");
             if (john != null)
             {
                 john.IsVerified = true;
-                
-                // Add sample therapy if none
+
                 if (!context.PsychologistTherapies.Any(pt => pt.PsychologistId == john.Id))
                 {
                     var therapy = context.Therapies.FirstOrDefault();
                     if (therapy != null)
                     {
-                        context.PsychologistTherapies.Add(new PsychologistTherapy 
-                        { 
-                            PsychologistId = john.Id, 
-                            TherapyId = therapy.Id, 
-                            Rate = 120000 
+                        context.PsychologistTherapies.Add(new PsychologistTherapy
+                        {
+                            PsychologistId = john.Id,
+                            TherapyId = therapy.Id,
+                            Rate = 120000
                         });
                     }
                 }
 
-                // Add sample specialty if none
                 if (!context.PsychologistSpecialties.Any(ps => ps.PsychologistId == john.Id))
                 {
                     var specialty = context.Specialties.FirstOrDefault();
                     if (specialty != null)
                     {
-                        context.PsychologistSpecialties.Add(new PsychologistSpecialty 
-                        { 
-                            PsychologistId = john.Id, 
-                            SpecialtyId = specialty.Id, 
-                            IsActive = true 
+                        context.PsychologistSpecialties.Add(new PsychologistSpecialty
+                        {
+                            PsychologistId = john.Id,
+                            SpecialtyId = specialty.Id,
+                            IsActive = true
                         });
                     }
                 }
-                
+
                 await context.SaveChangesAsync();
             }
         }
@@ -287,10 +323,10 @@ namespace TelePsy.DAL.Context
 
                 foreach (var cityName in loc.Value)
                 {
-                    context.Cities.Add(new City 
-                    { 
-                        Name = cityName, 
-                        DepartmentId = department.Id 
+                    context.Cities.Add(new City
+                    {
+                        Name = cityName,
+                        DepartmentId = department.Id
                     });
                 }
             }
