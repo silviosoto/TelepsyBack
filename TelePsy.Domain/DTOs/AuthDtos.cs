@@ -4,17 +4,17 @@ namespace TelePsy.Domain.DTOs
 {
     public class RegisterDto
     {
-        [Required]
-        [EmailAddress]
+        [Required(ErrorMessage = "El correo electrónico es obligatorio.")]
+        [EmailAddress(ErrorMessage = "El correo electrónico no tiene un formato válido.")]
         public string Email { get; set; }
 
-        [Required]
+        [Required(ErrorMessage = "La contraseña es obligatoria.")]
         public string Password { get; set; }
 
-        [Required]
+        [Required(ErrorMessage = "El nombre es obligatorio.")]
         public string FirstName { get; set; }
 
-        [Required]
+        [Required(ErrorMessage = "El apellido es obligatorio.")]
         public string LastName { get; set; }
 
         public string Role { get; set; } // Patient, Psychologist

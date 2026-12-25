@@ -1,19 +1,23 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq.Expressions;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Moq;
+using TelePsy.BLL.Identity;
 using TelePsy.BLL.Interfaces;
 using TelePsy.BLL.Services;
 using TelePsy.BLL.Validators;
 using TelePsy.DAL.Repositories;
 using TelePsy.Domain.DTOs;
 using TelePsy.Domain.Entities;
+using TelePsy.Domain.Exceptions;
 using Xunit;
 
 namespace TelePsy.Tests.Services
@@ -181,8 +185,165 @@ namespace TelePsy.Tests.Services
             var response = await service.RegisterAsync(dto);
 
             response.Should().NotBeNull();
+            response.Token.Should().NotBeNullOrWhiteSpace();
+            response.UserId.Should().NotBeNullOrWhiteSpace();
+            response.Email.Should().Be("psicologo@test.com");
+            response.Role.Should().Be("Psychologist");
+            response.FirstName.Should().Be("Carlos");
+            response.LastName.Should().Be("Gomez");
+            response.RequiresProfileCompletion.Should().BeFalse();
             savedPsychologist.Should().NotBeNull();
             savedPsychologist!.LicenseNumber.Should().Be("9876543210");
+        }
+
+        [Fact]
+        public void Validator_InvalidPsychologistFields_ReturnsSpanishMessages()
+        {
+            var dto = new RegisterDto
+            {
+                Email = "correo-invalido",
+                Password = "123",
+                FirstName = "",
+                LastName = "",
+                Role = "InvalidRole",
+                Rethus = ""
+            };
+
+            var result = _validator.Validate(dto);
+
+            result.IsValid.Should().BeFalse();
+            result.Errors.Should().Contain(e => e.PropertyName == nameof(RegisterDto.Email) && e.ErrorMessage == "El correo electrónico no tiene un formato válido.");
+            result.Errors.Should().Contain(e => e.PropertyName == nameof(RegisterDto.Password) && e.ErrorMessage == "La contraseña debe tener al menos 6 caracteres.");
+            result.Errors.Should().Contain(e => e.PropertyName == nameof(RegisterDto.FirstName) && e.ErrorMessage == "El nombre es obligatorio.");
+            result.Errors.Should().Contain(e => e.PropertyName == nameof(RegisterDto.LastName) && e.ErrorMessage == "El apellido es obligatorio.");
+            result.Errors.Should().Contain(e => e.PropertyName == nameof(RegisterDto.Role) && e.ErrorMessage == "El rol debe ser Paciente o Psicólogo.");
+        }
+
+        [Fact]
+        public async Task RegisterAsync_DuplicateEmail_ThrowsSpanishBusinessException()
+        {
+            var userManagerMock = CreateUserManagerMock();
+            var roleManagerMock = CreateRoleManagerMock();
+            var unitOfWorkMock = new Mock<IUnitOfWork>();
+            var fileStorageMock = new Mock<IFileStorageService>();
+            var emailServiceMock = new Mock<IEmailService>();
+            var externalAuthValidatorMock = new Mock<IExternalAuthTokenValidator>();
+            var config = CreateConfiguration();
+
+            userManagerMock.Setup(m => m.FindByEmailAsync("psicologo@test.com"))
+                .ReturnsAsync(new User { Email = "psicologo@test.com" });
+
+            var service = new AuthService(
+                userManagerMock.Object,
+                roleManagerMock.Object,
+                config,
+                unitOfWorkMock.Object,
+                fileStorageMock.Object,
+                emailServiceMock.Object,
+                externalAuthValidatorMock.Object);
+
+            Func<Task> act = () => service.RegisterAsync(CreateValidPsychologistDto("123456"));
+
+            await act.Should().ThrowAsync<BusinessException>()
+                .WithMessage("Ya existe una cuenta registrada con este correo electrónico.");
+        }
+
+        [Fact]
+        public async Task RegisterAsync_IdentityPasswordFailure_TranslatesErrorsToSpanish()
+        {
+            var userManagerMock = CreateUserManagerMock();
+            var roleManagerMock = CreateRoleManagerMock();
+            var unitOfWorkMock = new Mock<IUnitOfWork>();
+            var fileStorageMock = new Mock<IFileStorageService>();
+            var emailServiceMock = new Mock<IEmailService>();
+            var externalAuthValidatorMock = new Mock<IExternalAuthTokenValidator>();
+            var config = CreateConfiguration();
+
+            userManagerMock.Setup(m => m.FindByEmailAsync(It.IsAny<string>())).ReturnsAsync((User?)null);
+            userManagerMock.Setup(m => m.CreateAsync(It.IsAny<User>(), It.IsAny<string>()))
+                .ReturnsAsync(IdentityResult.Failed(
+                    new IdentityError { Code = nameof(IdentityErrorDescriber.PasswordRequiresUpper), Description = "Passwords must have at least one uppercase ('A'-'Z')." },
+                    new IdentityError { Code = nameof(IdentityErrorDescriber.PasswordRequiresNonAlphanumeric), Description = "Passwords must have at least one non alphanumeric character." }));
+
+            unitOfWorkMock.Setup(u => u.CreateExecutionStrategy()).Returns(new PassThroughExecutionStrategy());
+            unitOfWorkMock.Setup(u => u.BeginTransactionAsync()).Returns(Task.CompletedTask);
+            unitOfWorkMock.Setup(u => u.RollbackTransactionAsync()).Returns(Task.CompletedTask);
+
+            var service = new AuthService(
+                userManagerMock.Object,
+                roleManagerMock.Object,
+                config,
+                unitOfWorkMock.Object,
+                fileStorageMock.Object,
+                emailServiceMock.Object,
+                externalAuthValidatorMock.Object);
+
+            Func<Task> act = () => service.RegisterAsync(CreateValidPsychologistDto("123456"));
+
+            await act.Should().ThrowAsync<BusinessException>()
+                .WithMessage("No se pudo crear la cuenta:*mayúscula*carácter especial*");
+        }
+
+        [Fact]
+        public async Task RegisterAsync_CvUploadFailure_ThrowsSpanishBusinessException()
+        {
+            var userManagerMock = CreateUserManagerMock();
+            var roleManagerMock = CreateRoleManagerMock();
+            var unitOfWorkMock = new Mock<IUnitOfWork>();
+            var fileStorageMock = new Mock<IFileStorageService>();
+            var emailServiceMock = new Mock<IEmailService>();
+            var externalAuthValidatorMock = new Mock<IExternalAuthTokenValidator>();
+            var config = CreateConfiguration();
+
+            userManagerMock.Setup(m => m.FindByEmailAsync(It.IsAny<string>())).ReturnsAsync((User?)null);
+            userManagerMock.Setup(m => m.CreateAsync(It.IsAny<User>(), It.IsAny<string>())).ReturnsAsync(IdentityResult.Success);
+            userManagerMock.Setup(m => m.AddToRoleAsync(It.IsAny<User>(), "Psychologist")).ReturnsAsync(IdentityResult.Success);
+            roleManagerMock.Setup(m => m.RoleExistsAsync("Psychologist")).ReturnsAsync(true);
+
+            var personRepoMock = new Mock<IGenericRepository<Person>>();
+            personRepoMock.Setup(r => r.AddAsync(It.IsAny<Person>()))
+                .Callback<Person>(p => p.Id = 42)
+                .Returns(Task.CompletedTask);
+
+            unitOfWorkMock.Setup(u => u.CreateExecutionStrategy()).Returns(new PassThroughExecutionStrategy());
+            unitOfWorkMock.Setup(u => u.Repository<Person>()).Returns(personRepoMock.Object);
+            unitOfWorkMock.Setup(u => u.CompleteAsync()).ReturnsAsync(1);
+            unitOfWorkMock.Setup(u => u.BeginTransactionAsync()).Returns(Task.CompletedTask);
+            unitOfWorkMock.Setup(u => u.RollbackTransactionAsync()).Returns(Task.CompletedTask);
+
+            fileStorageMock.Setup(s => s.SaveFileAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>()))
+                .ThrowsAsync(new IOException("Disk error"));
+
+            var formFileMock = new Mock<IFormFile>();
+            formFileMock.Setup(f => f.FileName).Returns("cv.pdf");
+            formFileMock.Setup(f => f.OpenReadStream()).Returns(new MemoryStream(new byte[] { 1, 2, 3 }));
+
+            var service = new AuthService(
+                userManagerMock.Object,
+                roleManagerMock.Object,
+                config,
+                unitOfWorkMock.Object,
+                fileStorageMock.Object,
+                emailServiceMock.Object,
+                externalAuthValidatorMock.Object);
+
+            Func<Task> act = () => service.RegisterAsync(CreateValidPsychologistDto("123456"), formFileMock.Object);
+
+            await act.Should().ThrowAsync<BusinessException>()
+                .WithMessage("No se pudo guardar tu hoja de vida (CV). Verifica el archivo e inténtalo nuevamente.");
+        }
+
+        [Fact]
+        public void SpanishIdentityErrorDescriber_ReturnsSpanishMessages()
+        {
+            var describer = new SpanishIdentityErrorDescriber();
+
+            describer.PasswordTooShort(6).Description.Should().Be("La contraseña debe tener al menos 6 caracteres.");
+            describer.PasswordRequiresUpper().Description.Should().Contain("mayúscula");
+            describer.PasswordRequiresLower().Description.Should().Contain("minúscula");
+            describer.PasswordRequiresDigit().Description.Should().Contain("número");
+            describer.PasswordRequiresNonAlphanumeric().Description.Should().Contain("carácter especial");
+            describer.DuplicateEmail("a@b.com").Description.Should().Contain("ya está registrado");
         }
 
         private static RegisterDto CreateValidPsychologistDto(string? rethus) => new()

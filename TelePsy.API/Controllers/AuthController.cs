@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using TelePsy.BLL.Interfaces;
 using TelePsy.Domain.DTOs;
+using TelePsy.Domain.Exceptions;
 
 namespace TelePsy.API.Controllers
 {
@@ -23,11 +24,14 @@ namespace TelePsy.API.Controllers
                 var result = await _authService.RegisterAsync(model, cvFile);
                 return Ok(result);
             }
+            catch (BusinessException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
             catch (Exception ex)
             {
-                var msg = ex.Message;
-                if (ex.InnerException != null) msg += " Inner: " + ex.InnerException.Message;
-                return BadRequest(new { message = msg });
+                Console.WriteLine($"Error inesperado en registro: {ex}");
+                return BadRequest(new { message = "Ocurrió un error inesperado al crear la cuenta. Por favor, verifica tus datos e inténtalo nuevamente." });
             }
         }
 
