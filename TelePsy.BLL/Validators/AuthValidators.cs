@@ -7,11 +7,26 @@ namespace TelePsy.BLL.Validators
     {
         public RegisterDtoValidator()
         {
-            RuleFor(x => x.Email).NotEmpty().EmailAddress();
-            RuleFor(x => x.Password).NotEmpty().MinimumLength(6).WithMessage("Password must be at least 6 characters long.");
-            RuleFor(x => x.FirstName).NotEmpty();
-            RuleFor(x => x.LastName).NotEmpty();
-            RuleFor(x => x.Role).NotEmpty().Must(x => x == "Patient" || x == "Psychologist").WithMessage("Role must be Patient or Psychologist.");
+            RuleFor(x => x.Email)
+                .Cascade(CascadeMode.Stop)
+                .NotEmpty().WithMessage("El correo electrónico es obligatorio.")
+                .EmailAddress().WithMessage("El correo electrónico no tiene un formato válido.");
+
+            RuleFor(x => x.Password)
+                .Cascade(CascadeMode.Stop)
+                .NotEmpty().WithMessage("La contraseña es obligatoria.")
+                .MinimumLength(6).WithMessage("La contraseña debe tener al menos 6 caracteres.");
+
+            RuleFor(x => x.FirstName)
+                .NotEmpty().WithMessage("El nombre es obligatorio.");
+
+            RuleFor(x => x.LastName)
+                .NotEmpty().WithMessage("El apellido es obligatorio.");
+
+            RuleFor(x => x.Role)
+                .Cascade(CascadeMode.Stop)
+                .NotEmpty().WithMessage("El rol es obligatorio.")
+                .Must(x => x == "Patient" || x == "Psychologist").WithMessage("El rol debe ser Paciente o Psicólogo.");
 
             When(x => x.Role == "Psychologist", () =>
             {

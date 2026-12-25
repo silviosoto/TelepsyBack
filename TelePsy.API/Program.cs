@@ -6,6 +6,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using System.Text;
 using TelePsy.API.HealthChecks;
+using TelePsy.BLL.Identity;
 using TelePsy.BLL.Interfaces;
 using TelePsy.BLL.Services;
 using TelePsy.DAL.Context;
@@ -115,6 +116,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 // Identity
 builder.Services.AddIdentity<User, IdentityRole>()
     .AddEntityFrameworkStores<AppDbContext>()
+    .AddErrorDescriber<SpanishIdentityErrorDescriber>()
     .AddDefaultTokenProviders();
 
 // FluentValidation

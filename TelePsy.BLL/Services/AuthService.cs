@@ -10,9 +10,11 @@ using System.Security.Claims;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using TelePsy.BLL.Identity;
 using TelePsy.BLL.Interfaces;
 using TelePsy.Domain.DTOs;
 using TelePsy.Domain.Entities;
+using TelePsy.Domain.Exceptions;
 
 namespace TelePsy.BLL.Services
 {
@@ -47,12 +49,12 @@ namespace TelePsy.BLL.Services
             {
                 sanitizedRethus = model.Rethus?.Trim();
                 if (string.IsNullOrEmpty(sanitizedRethus) || sanitizedRethus.Length > 10 || !sanitizedRethus.All(char.IsDigit))
-                    throw new Exception("El número de ReTHUS es obligatorio para psicólogos y debe tener máximo 10 dígitos numéricos.");
+                    throw new BusinessException("El número de ReTHUS es obligatorio para psicólogos y debe tener máximo 10 dígitos numéricos.");
             }
 
             var userExists = await _userManager.FindByEmailAsync(model.Email);
             if (userExists != null)
-                throw new Exception("User already exists!");
+                throw new BusinessException("Ya existe una cuenta registrada con este correo electrónico.");
 
             var strategy = _unitOfWork.CreateExecutionStrategy();
 
@@ -72,8 +74,8 @@ namespace TelePsy.BLL.Services
                     var result = await _userManager.CreateAsync(user, model.Password);
                     if (!result.Succeeded)
                     {
-                        var errors = string.Join(", ", result.Errors.Select(e => e.Description));
-                        throw new Exception($"User creation failed! {errors}");
+                        var errors = FormatIdentityErrors(result.Errors);
+                        throw new BusinessException($"No se pudo crear la cuenta: {errors}");
                     }
 
                     // Create Person
@@ -95,9 +97,21 @@ namespace TelePsy.BLL.Services
                     await _unitOfWork.CompleteAsync();
 
                     if (!await _roleManager.RoleExistsAsync(model.Role))
-                        await _roleManager.CreateAsync(new IdentityRole(model.Role));
+                    {
+                        var createRoleResult = await _roleManager.CreateAsync(new IdentityRole(model.Role));
+                        if (!createRoleResult.Succeeded)
+                        {
+                            var roleCreationErrors = FormatIdentityErrors(createRoleResult.Errors);
+                            throw new BusinessException($"No se pudo configurar el rol de la cuenta: {roleCreationErrors}");
+                        }
+                    }
 
-                    await _userManager.AddToRoleAsync(user, model.Role);
+                    var addToRoleResult = await _userManager.AddToRoleAsync(user, model.Role);
+                    if (!addToRoleResult.Succeeded)
+                    {
+                        var roleErrors = FormatIdentityErrors(addToRoleResult.Errors);
+                        throw new BusinessException($"No se pudo asignar el rol a la cuenta: {roleErrors}");
+                    }
 
                     if (model.Role == "Patient")
                     {
@@ -127,8 +141,15 @@ namespace TelePsy.BLL.Services
 
                         if (cvFile != null)
                         {
-                            // External IO before final DB commit
-                            psychologist.CvPath = await _fileStorageService.SaveFileAsync(cvFile.OpenReadStream(), cvFile.FileName, "psychologist-cvs");
+                            try
+                            {
+                                // External IO before final DB commit
+                                psychologist.CvPath = await _fileStorageService.SaveFileAsync(cvFile.OpenReadStream(), cvFile.FileName, "psychologist-cvs");
+                            }
+                            catch (Exception ex)
+                            {
+                                throw new BusinessException("No se pudo guardar tu hoja de vida (CV). Verifica el archivo e inténtalo nuevamente.", ex);
+                            }
                         }
 
                         await _unitOfWork.Repository<Psychologist>().AddAsync(psychologist);
@@ -327,6 +348,44 @@ namespace TelePsy.BLL.Services
             var localPart = email.Split('@')[0].Trim();
             var fallback = NormalizeNamePart(localPart, 100);
             return string.IsNullOrWhiteSpace(fallback) ? "Paciente" : fallback;
+        }
+
+        private static string FormatIdentityErrors(IEnumerable<IdentityError> errors)
+        {
+            var describer = new SpanishIdentityErrorDescriber();
+            var messages = errors.Select(error =>
+            {
+                var description = error.Description ?? string.Empty;
+                var looksLikeEnglishDefault = string.IsNullOrWhiteSpace(description)
+                    || description.Contains("Password", StringComparison.OrdinalIgnoreCase)
+                    || description.Contains("Username", StringComparison.OrdinalIgnoreCase)
+                    || description.Contains("User name", StringComparison.OrdinalIgnoreCase)
+                    || description.Contains("Email", StringComparison.OrdinalIgnoreCase)
+                    || description.Contains("Role", StringComparison.OrdinalIgnoreCase)
+                    || description.Contains("token", StringComparison.OrdinalIgnoreCase);
+
+                if (!looksLikeEnglishDefault)
+                    return description;
+
+                return error.Code switch
+                {
+                    nameof(IdentityErrorDescriber.PasswordTooShort) => describer.PasswordTooShort(6).Description,
+                    nameof(IdentityErrorDescriber.PasswordRequiresNonAlphanumeric) => describer.PasswordRequiresNonAlphanumeric().Description,
+                    nameof(IdentityErrorDescriber.PasswordRequiresDigit) => describer.PasswordRequiresDigit().Description,
+                    nameof(IdentityErrorDescriber.PasswordRequiresLower) => describer.PasswordRequiresLower().Description,
+                    nameof(IdentityErrorDescriber.PasswordRequiresUpper) => describer.PasswordRequiresUpper().Description,
+                    nameof(IdentityErrorDescriber.PasswordRequiresUniqueChars) => describer.PasswordRequiresUniqueChars(1).Description,
+                    nameof(IdentityErrorDescriber.DuplicateUserName) => "Ya existe una cuenta registrada con este correo electrónico.",
+                    nameof(IdentityErrorDescriber.DuplicateEmail) => "Ya existe una cuenta registrada con este correo electrónico.",
+                    nameof(IdentityErrorDescriber.InvalidEmail) => "El correo electrónico no tiene un formato válido.",
+                    nameof(IdentityErrorDescriber.InvalidUserName) => "El correo electrónico no tiene un formato válido.",
+                    nameof(IdentityErrorDescriber.InvalidRoleName) => "El rol seleccionado no es válido.",
+                    nameof(IdentityErrorDescriber.DuplicateRoleName) => "El rol ya existe.",
+                    _ => describer.DefaultError().Description
+                };
+            });
+
+            return string.Join(" ", messages.Distinct());
         }
 
         private static string NormalizeNamePart(string? value, int maxLength)
