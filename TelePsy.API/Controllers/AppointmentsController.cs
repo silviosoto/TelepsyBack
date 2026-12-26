@@ -162,6 +162,7 @@ namespace TelePsy.API.Controllers
             }
         }
 
+        [AllowAnonymous]
         [HttpGet("available-slots/{psychologistId}")]
         public async Task<IActionResult> GetAvailableSlots(int psychologistId, [FromQuery] DateTime date, [FromQuery] int durationMinutes = 45)
         {
