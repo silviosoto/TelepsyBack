@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TelePsy.DAL.Context;
@@ -10,6 +11,7 @@ namespace TelePsy.API.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
+    [AllowAnonymous]
     public class LocationController : ControllerBase
     {
         private readonly AppDbContext _context;
